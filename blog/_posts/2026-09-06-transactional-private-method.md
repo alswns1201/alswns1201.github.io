@@ -27,6 +27,8 @@ categories: [Java/Spring]
 오버라이드하거나(CGLIB) 인터페이스로 위임할 수 있어야(JDK 프록시) 한다. 즉 프록시가
 개입할 수 있는 지점은 **오버라이드 가능한 메서드**로 한정된다.
 
+> Spring 6.0부터는 클래스 기반(CGLIB) 프록시에서 `protected`·package-private 메서드의 `@Transactional`도 적용된다. 그 전에는 public 메서드만 적용됐다. 어느 버전이든 **private는 안 된다.**
+
 ## private 메서드가 원천적으로 안 되는 이유
 
 `private` 메서드는 애초에 오버라이드가 불가능하다 (자바 언어 규칙상 상속되지도
@@ -95,6 +97,10 @@ public class PaymentService {
 효과를 낸다. 개발 중 정상 케이스만 테스트하면 이 버그는 드러나지 않고, 운영에서
 중간에 예외가 나야 "왜 부분 커밋이 됐지"로 발견된다.
 
+그리고 이 예시는 `chargeAndRecord`를 `public`으로 바꿔도 고쳐지지 않는다. `processPayment` 안에서
+부르는 한 여전히 같은 클래스 안 호출(self-invocation)이라 프록시를 거치지 않기 때문이다.
+접근 제어자만 바꾸는 게 아니라 **호출 경로가 프록시를 지나게** 만들어야 한다.
+
 ## 해결 방법과 트레이드오프
 
 - **별도 빈으로 분리**: `chargeAndRecord`를 `public`으로 바꾸고 별도의 빈
@@ -125,5 +131,5 @@ public class PaymentService {
 
 `@Transactional`이 프록시 기반이라는 사실 하나만 기억하면, private 메서드 문제와
 self-invocation 문제가 결국 같은 원인(프록시를 거치지 않는 호출)에서 나온
-두 가지 증상이라는 게 보인다. 트랜잭션이 필요한 로직은 항상 "프록시를 통해 도달
-가능한 public 메서드"에 둬야 한다는 원칙 하나로 정리된다.
+두 가지 증상이라는 게 보인다. 트랜잭션이 필요한 로직은 항상 "다른 빈에서 프록시를 통해 호출되는,
+private가 아닌 메서드"에 둬야 한다는 원칙 하나로 정리된다.

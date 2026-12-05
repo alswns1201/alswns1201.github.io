@@ -128,6 +128,17 @@ public List<Map<String, Object>> search(String index, String field, String keywo
 진짜 타입 오류까지 같이 숨어버리므로, 원인이 명확한 지점에만 최소 범위로
 써야 한다.
 
+### 또 다른 우회: 슈퍼 타입 토큰
+
+Jackson의 `TypeReference`나 Spring의 `ParameterizedTypeReference`는 다른 방법을 쓴다.
+
+```java
+List<Order> orders = objectMapper.readValue(json, new TypeReference<List<Order>>() {});
+```
+
+뒤에 붙은 `{}` 때문에 이건 `TypeReference<List<Order>>`를 상속한 **익명 클래스**가 된다. 소거는 "객체의 타입 인자"를 지우지만, **클래스를 선언할 때 부모에 적은 타입 인자**는 클래스 파일 메타데이터에 남는다. 라이브러리는 `getClass().getGenericSuperclass()`로 그 정보를 꺼내 `List<Order>`를 복원한다.
+API가 `Class<T>`만 받으면 앞의 강제 캐스팅을, `Type`이나 이런 토큰을 받으면 토큰을 쓰는 쪽이 안전하다.
+
 ## 타입 소거가 실무에 남기는 흔적들
 
 - **`instanceof`에 제네릭 타입을 못 쓴다**: `if (obj instanceof List<String>)`은

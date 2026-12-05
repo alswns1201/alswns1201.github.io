@@ -49,7 +49,7 @@ DB 컬럼이 NULL 가능이면 엔티티 필드를 `long`이 아니라 `Long`으
   값은 같아도 서로 다른 메모리 위치에 있으면 `false`다.
 
 ```java
-Long a = new Long(200L);
+Long a = new Long(200L);   // 설명용. 생성자는 Java 9부터 deprecated
 Long b = new Long(200L);
 a == b; // false — 값은 같지만 서로 다른 객체
 a.equals(b); // true — Long이 값 비교로 오버라이드해둠
@@ -79,9 +79,8 @@ c == d; // false — 캐시 범위 밖이라 오토박싱마다 새 객체 생�
 이게 위험한 이유는 "작은 테스트 값으로는 통과하는데 실제 데이터에서는 깨지는"
 전형적인 패턴이기 때문이다. 개발 중에 `Long id = 1L`처럼 작은 값으로 테스트하면
 `==`이 우연히 맞아떨어져서 버그가 숨어 있다가, 실제 운영 데이터의 ID가 128 이상으로
-커지는 순간 터진다. `Long`, `Integer`, `Short`, `Byte`, `Character`, `Boolean`
-전부 wrapper라면 값 비교는 예외 없이 `equals()`로 해야 한다는 규칙을 캐싱 범위에
-대한 예외 없이 지키는 게 안전한 이유가 여기 있다.
+커지는 순간 터진다. 그래서 `Long`, `Integer`, `Short`, `Byte`, `Character`, `Boolean`처럼
+wrapper끼리 값을 비교할 때는 **캐시 범위와 상관없이 항상 `equals()`** 를 쓴다.
 
 ## 오토박싱/언박싱과 `NullPointerException`
 

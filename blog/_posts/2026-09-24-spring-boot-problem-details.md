@@ -150,8 +150,9 @@ Problem Details가 더해주는 건 "그 표준화의 결과물 스키마 자체
 - **`detail`에 내부 구현 정보를 흘리지 않는다.** 스택 트레이스나 SQL 에러 메시지를
   그대로 `detail`에 넣으면 정보 노출 문제가 된다 — 사용자 대상 메시지와 내부 로그는
   분리해야 한다.
-- **Content negotiation은 자동**이다. 클라이언트가 `Accept: application/problem+json`을
-  명시하지 않아도 Spring이 알아서 이 미디어 타입으로 응답한다.
+- **미디어 타입은 Spring이 고른다.** 클라이언트가 `Accept: application/problem+json`을
+  명시하지 않아도 기본으로 이 타입으로 응답하고, 클라이언트가 `application/json`만
+  받겠다고 하면 같은 내용을 `application/json`으로 내려준다.
 - **기존 API와의 마이그레이션은 점진적으로.** 이미 커스텀 에러 포맷을 쓰고 있는 API를
   한 번에 바꾸면 프론트엔드/클라이언트 계약이 깨진다. 신규 API부터 적용하거나, 버전
   분기(`/v2`)를 통해 전환하는 편이 안전하다.

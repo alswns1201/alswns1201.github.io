@@ -8,7 +8,7 @@ categories: [AWS]
 보낸 결과(통계)와 사용자별 알림함은 DynamoDB에 저장하고, 어드민 화면과 앱은 DynamoDB에서 조회한다.
 전체 구조와 각 단계에서 무엇을 하는지 정리해 둔다.
 
-> 실무에서 만든 구조를 일반화해서 적었다. 서비스·큐·테이블·함수·API 이름은 모두 예시 이름이고, 코드는 구조를 보여 주기 위한 예시 코드다.
+> 실무에서 만든 구조를 일반화해서 적었다. 서비스·큐·테이블·함수·API 이름과 조회 단위·묶음 크기 같은 숫자는 모두 예시 값이고, 코드는 구조를 보여 주기 위한 예시 코드다.
 >
 > 실습 코드: [github.com/alswns1201/sqs-lambda-push](https://github.com/alswns1201/sqs-lambda-push) — 커밋 하나가 한 단계라 `git log --reverse`로 따라가면 된다.
 
@@ -254,5 +254,7 @@ QueryRequest request = QueryRequest.builder()
 
 ## 참고
 
-- [\[AWS\] DynamoDB란](https://yoo11052.tistory.com/174)
+- [Amazon SQS — Lambda와 함께 사용하기](https://docs.aws.amazon.com/lambda/latest/dg/with-sqs.html)
+- [Amazon DynamoDB — 원자적 카운터(UpdateItem ADD)](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/WorkingWithItems.html#WorkingWithItems.AtomicCounters)
+- [Firebase — 여러 기기에 메시지 보내기(send_each)](https://firebase.google.com/docs/cloud-messaging/send-message)
 - [AWS SES로 안내 메일 보내기 — AWS SDK v2 SesClient 적용](/posts/aws-ses-notice-mail/)

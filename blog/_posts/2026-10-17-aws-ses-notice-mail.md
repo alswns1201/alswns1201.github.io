@@ -267,6 +267,9 @@ public class NoticeMailListener {
 
 ## 참고
 
+- [Amazon SES — 이메일 템플릿 사용](https://docs.aws.amazon.com/ses/latest/dg/send-personalized-email-api.html)
+- [Amazon SES — 샌드박스 해제(프로덕션 액세스)](https://docs.aws.amazon.com/ses/latest/dg/request-production-access.html)
+- [Spring Framework — Transaction-bound Events](https://docs.spring.io/spring-framework/reference/data-access/transaction/event.html)
 - [AWS SES 소개 및 설정 — 농심 클라우드 기술 블로그](https://tech.cloud.nongshim.co.kr/blog/aws/2237/)
 - [Spring ApplicationEventPublisher란](https://velog.io/@dlawotn3/Spring-ApplicationEventPublisher-%EC%9D%B4%EB%9E%80)
 {% endraw %}

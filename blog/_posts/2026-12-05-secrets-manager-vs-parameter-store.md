@@ -38,10 +38,10 @@ AWS에서 DB 비밀번호나 외부 API 키를 코드 밖에 두려고 하면 �
 ### Parameter Store는 경로로 정리한다
 
 ```
-/myapp/prod/db/url            String
-/myapp/prod/db/password       SecureString
-/myapp/prod/feature/new-ui    String  (true/false)
-/myapp/dev/db/url             String
+/myapp/prod/db/url           String
+/myapp/prod/db/password      SecureString
+/myapp/prod/feature/new-ui   String  (true/false)
+/myapp/dev/db/url            String
 ```
 
 - **경로 단위로 한 번에 읽는다**(`GetParametersByPath`). "이 서비스의 운영 설정 전부"를 한 번에 가져올 수 있다.

@@ -81,10 +81,10 @@ worker가 SQS를 읽고 api가 SQS에 쓰려면 AWS 권한이 필요하다. 액�
 EKS는 **Pod(정확히는 쿠버네티스 ServiceAccount)에 IAM 역할을 연결**하는 방법을 준다.
 
 ```
-ServiceAccount: worker  ──연결──▶  IAM Role: worker-role
-                                          └ sqs:ReceiveMessage, sqs:DeleteMessage (해당 큐만)
-ServiceAccount: api          ──연결──▶  IAM Role: api-role
-                                          └ sqs:SendMessage (해당 큐만)
+ServiceAccount: worker ──연결──▶ IAM Role: worker-role
+                                 └ sqs:ReceiveMessage, sqs:DeleteMessage (해당 큐만)
+ServiceAccount: api    ──연결──▶ IAM Role: api-role
+                                 └ sqs:SendMessage (해당 큐만)
 ```
 
 - AWS SDK는 이 연결을 자동으로 인식해 임시 자격 증명을 받는다. 코드에 키가 없다.

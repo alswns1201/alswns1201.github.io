@@ -165,6 +165,25 @@ iframe의 `src`가 정적 파일 호스팅이 아니라 **서버 엔드포인트
 - **정적 자원 경로를 맞춘다.** SPA 빌드 결과의 JS·CSS 경로가 `/assets/…` 같은 절대 경로면, HTML을 내려준 경로와 자원을 서빙하는 경로가 어긋나 빈 화면이 된다. 빌드 도구의 base 경로(Vite의 `base`)를 서빙 경로에 맞춘다.
 - **HTML과 JS의 버전을 맞춘다.** HTML은 서버가, JS는 CDN이 따로 배포하면 배포 순간 서로 다른 버전이 섞일 수 있다. 파일 이름에 해시를 넣고, HTML과 자원을 같은 산출물로 묶어 배포하면 이 문제가 사라진다.
 
+## 6. `src` 대신 `srcdoc`으로 넣을 때
+
+부모가 iframe 주소를 여는 대신, **우리 서버에서 HTML을 받아 와서 `srcdoc` 속성에 통째로 넣는** 방식도 있다.
+
+```javascript
+// 부모 페이지: 우리 서버에 진입 요청 → 받은 HTML을 그대로 iframe에 넣는다
+const res = await fetch('https://embed.example.com/embed/entry', { method: 'POST', body: form });
+iframe.srcdoc = await res.text();
+```
+
+부모가 진입 요청을 서버 간 호출이나 POST로 보낼 수 있어 URL에 값이 남지 않는다는 장점이 있다. 대신 규칙이 꽤 달라진다.
+
+- **iframe 문서의 origin이 부모 origin이 된다.** `srcdoc` 문서는 별도 주소가 없어서 부모의 origin을 물려받는다. 그래서 iframe 안 화면이 우리 API를 부르면 브라우저 입장에서는 **부모 사이트 → 우리 API** 요청이다. 우리 API에 부모 origin을 허용하는 CORS 설정이 필요하다.
+- **`frame-ancestors`가 걸릴 자리가 없다.** iframe 문서를 HTTP 응답으로 받은 게 아니라 부모가 문자열로 넣었기 때문이다. 대신 진입 요청 자체를 검증하고(어느 부모가, 어떤 값으로 불렀는지), 그 결과로만 HTML을 내준다.
+- **부모가 iframe 내용을 읽을 수 있다.** 같은 origin이라 부모 스크립트가 iframe DOM에 접근할 수 있다. HTML에 넣은 토큰도 부모에게 보인다. 부모가 신뢰하는 협업 상대일 때만 쓰고, 토큰은 짧게 유효하게 만든다.
+- **쿠키는 더 기대하기 어렵다.** 우리 API 입장에서 요청은 부모 사이트에서 온 cross-site 요청이다. 토큰을 HTML에 넣어 두고 `Authorization` 헤더로 보내는 방식이 자연스럽다.
+- **상대 경로가 부모 기준으로 풀린다.** HTML 안의 `/assets/app.js`는 부모 도메인에서 찾는다. JS·CSS 경로는 우리 도메인의 **절대 주소**로 넣거나 `<base href>`를 지정한다.
+- **화면 높이는 부모가 준 공간에 맞춘다.** 단독 화면 기준으로 높이를 고정해 두면 부모 헤더 아래 들어갔을 때 전체 스크롤이 생긴다. iframe 안인지(`window.self !== window.top`) 확인해 높이를 `100%`로 바꾸고, 목록 같은 본문 영역만 스크롤되게 한다.
+
 ## 흔한 실수
 
 - **`X-Frame-Options`만 지우고 `frame-ancestors`를 안 넣는다.** 어떤 사이트든 우리 화면을 감쌀 수 있게 되어 클릭재킹에 그대로 노출된다.

@@ -41,10 +41,13 @@ public class AuthServiceTest {
     @DisplayName("신규 유저가 크루장으로 가입하는 시나리오")
     void login_new_user_as_leader() {
         // given — 대역 배우들에게 대본을 나눠준다
+        OAuthLoginRequestDto requestDto = new OAuthLoginRequestDto("auth-code", SocialType.KAKAO, CrewMemberRole.CREW_LEADER);
         when(providerFactory.getProvider(SocialType.KAKAO)).thenReturn(mockOAuthProvider);
         when(mockOAuthProvider.getAccessToken(any())).thenReturn("test-access-token");
+        when(mockOAuthProvider.getUserProfile("test-access-token")).thenReturn(new OAuthUserProfile("newuser@example.com"));
         when(userRepository.findByEmail("newuser@example.com")).thenReturn(Optional.empty());
         when(userRepository.save(any(User.class))).thenAnswer(i -> i.getArgument(0));
+        when(jwtTokenProvider.generateToken(any(User.class))).thenReturn("fake-jwt-token");
 
         // when — 실제 연기 시작
         String resultToken = authService.login(requestDto);
@@ -68,6 +71,8 @@ public class AuthServiceTest {
    보증이 더 명확해진다.
 2. **미래를 위한 안전망.** 6개월 뒤 이 코드를 리팩터링한다고 하자. 수정 후 이 테스트가
    여전히 통과한다면, 기존의 핵심 로직 흐름을 깨지 않았다는 자신감을 곧바로 얻는다.
+   단, `verify`로 **호출 순서·횟수를 지나치게 세세하게** 고정하면 반대가 된다. 결과는 같은데 내부 구현만 바꿔도
+   테스트가 깨져서, 리팩터링을 막는 족쇄가 된다. 결과와 "꼭 일어나야 하는 부수 효과(저장, 발송)"만 검증한다.
 3. **살아있는 명세서.** 이 테스트 코드 자체가 `AuthService.login()`이 어떤 조건에서
    어떤 의존성을 호출하고 어떤 결과를 내야 하는지 보여주는 가장 정확한 문서가 된다 —
    주석이나 위키 문서와 달리, 코드가 바뀌면 테스트도 실패하므로 실제 동작과

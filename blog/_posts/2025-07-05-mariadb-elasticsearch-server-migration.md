@@ -12,13 +12,18 @@ Elasticsearch를 A 서버에서 B 서버로 옮긴 절차를 정리하면서, �
 ## MariaDB: 왜 덤프를 3개로 쪼개는가
 
 ```bash
-# 구조(DDL)만
-mysqldump -u root -pP@ssw0rd --no-data --databases my_service > schema.sql
-# 데이터(INSERT)만
-mysqldump -u root -pP@ssw0rd --no-create-info --databases my_service > data.sql
+# 구조(DDL)만 (트리거 제외)
+mysqldump -u root -p --no-data --skip-triggers --databases my_service > schema.sql
+# 데이터(INSERT)만 — 트랜잭션 하나로 일관된 시점을 뜬다, 트리거 제외
+mysqldump -u root -p --single-transaction --no-create-info --skip-triggers --databases my_service > data.sql
 # 프로시저 + 트리거만
-mysqldump -u root -pP@ssw0rd --no-data --routines --triggers --databases my_service > routine.sql
+mysqldump -u root -p --no-data --no-create-info --routines --triggers --databases my_service > routine.sql
 ```
+
+- `-p`만 주면 비밀번호를 물어본다. `-pP@ssw0rd`처럼 명령줄에 적으면 셸 히스토리와 프로세스 목록에 남는다.
+  자동화한다면 권한을 600으로 둔 옵션 파일(`--defaults-extra-file`)을 쓴다.
+- mysqldump는 **트리거를 기본으로 함께 덤프**한다. 데이터 덤프에서 빼지 않으면 routine.sql과 트리거가 중복돼 복원이 실패한다.
+- `--single-transaction`이 없으면 덤프하는 동안 바뀐 데이터가 테이블마다 다른 시점으로 섞일 수 있다(InnoDB 기준).
 
 한 방에 통짜 덤프를 뜰 수도 있는데 굳이 나누는 이유는 **복원 시 실패 지점을 좁히기 위해서**다.
 통짜 덤프가 중간에 실패하면 스키마 문제인지 데이터 문제인지 트리거 문제인지 로그를 다시
@@ -29,10 +34,12 @@ mysqldump -u root -pP@ssw0rd --no-data --routines --triggers --databases my_serv
 뒤에 만드는 게 안전하다.
 
 ```bash
-docker exec -i mariadb mysql -u root -pP@ssw0rd < ./schema.sql
-docker exec -i mariadb mysql -u root -pP@ssw0rd < ./data.sql
-docker exec -i mariadb mysql -u root -pP@ssw0rd < ./routine.sql
+docker exec -i mariadb sh -c 'mysql -u root -p"$MARIADB_ROOT_PASSWORD"' < ./schema.sql
+docker exec -i mariadb sh -c 'mysql -u root -p"$MARIADB_ROOT_PASSWORD"' < ./data.sql
+docker exec -i mariadb sh -c 'mysql -u root -p"$MARIADB_ROOT_PASSWORD"' < ./routine.sql
 ```
+
+(컨테이너에 이미 들어 있는 환경변수를 써서, 비밀번호를 호스트 명령줄에 적지 않는다.)
 
 `docker exec -i`로 파이프 처리하는 이유는, 컨테이너 내부로 파일을 굳이 복사해 넣지 않고
 호스트의 스트림을 그대로 컨테이너 프로세스의 표준입력으로 흘려보낼 수 있어서다 — 중간
@@ -48,6 +55,9 @@ PUT _snapshot/my_backup/snapshot_202507
 { "indices": "my_index_202507", "ignore_unavailable": true, "include_global_state": false }
 ```
 
+파일시스템(`fs`) 저장소는 그 경로가 `elasticsearch.yml`의 `path.repo`에 등록돼 있어야 만들 수 있다
+(예: `path.repo: ["/usr/share/elasticsearch/backup"]`). 빠뜨리면 저장소 등록 단계에서 오류가 난다.
+
 `include_global_state: false`가 핵심이다 — 이걸 켜두면 클러스터 설정 자체(다른 인덱스,
 템플릿, 보안 설정 등)까지 스냅샷에 묶여서, 복원할 때 B 서버의 기존 클러스터 설정을
 덮어써버릴 위험이 생긴다. 특정 인덱스만 옮기는 상황에서는 반드시 꺼야 한다.
@@ -57,6 +67,9 @@ PUT _snapshot/my_backup/snapshot_202507
 ```
 POST _snapshot/my_backup/snapshot_202507/_restore
 ```
+
+B 서버에 같은 이름의 인덱스가 이미 열려 있으면 복원이 거부된다. 지우거나 닫은 뒤 복원하거나,
+`rename_pattern`/`rename_replacement`로 다른 이름으로 복원한다.
 
 **여기서 실무적으로 자주 놓치는 지점**: `_restore`는 인덱스의 **데이터와 매핑**은 복원하지만,
 인덱스 생성 시점에만 지정 가능한 설정(예: `number_of_shards`)은 원본 스냅샷 시점 값 그대로

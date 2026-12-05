@@ -36,6 +36,9 @@ useEffect(() => {
 
 초기 데이터 로딩, 한 번만 실행되어야 하는 설정에 쓴다.
 
+단, React 18의 **StrictMode는 개발 모드에서 마운트 → 언마운트 → 마운트를 일부러 한 번 더** 해서,
+`[]` 이펙트도 두 번 실행된다. 클린업을 제대로 짰는지 드러내려는 장치다(운영 빌드에서는 한 번).
+
 **2. 배열 자체를 생략** — 렌더링마다 매번 실행.
 
 ```js
@@ -127,9 +130,25 @@ function SignupDetailsContent() {
 참조는 앱 생명주기 동안 거의 안 바뀌기 때문에 실질적으로 재실행을 유발하진
 않지만, 코드의 견고성(나중에 router 구현이 바뀌어도 안전)을 위한 표준 관례다.
 
-**순서는 상관없다**: `[searchParams, router]`든 `[router, searchParams]`든
-동작은 같다 — `useEffect`는 배열의 각 요소를 개별적으로 비교할 뿐 순서를 보지
-않는다.
+**어떤 순서로 적든 상관없다**: `[searchParams, router]`든 `[router, searchParams]`든
+동작은 같다 — React는 이전 렌더의 배열과 **같은 위치의 요소끼리** `Object.is`로 비교하므로,
+렌더마다 같은 순서로 적기만 하면 된다.
+
+**이 예시의 진짜 함정 — 두 번 실행**: 앞에서 말한 StrictMode 때문에 개발 모드에서는 이 이펙트가 두 번 돈다.
+OAuth 인가 코드(`code`)는 **한 번만 교환할 수 있어서**, 두 번째 요청은 실패하고 화면이 오류로 끝난다.
+"운영에서는 되는데 로컬에서만 로그인이 깨진다"의 흔한 원인이다. `useRef`로 이미 처리했는지 표시해 두거나,
+코드 교환을 서버(Route Handler)에서 한 번만 하도록 옮긴다.
+
+```jsx
+const handled = useRef(false);
+useEffect(() => {
+  if (handled.current) return;
+  handled.current = true;
+  // ... 코드 교환
+}, [searchParams, router]);
+```
+
+(가입 폼 값을 `localStorage`에 잠깐 두는 방식의 위험은 [localStorage와 sessionStorage](/posts/localstorage-vs-sessionstorage/)에 정리했다.)
 
 ## 결론
 

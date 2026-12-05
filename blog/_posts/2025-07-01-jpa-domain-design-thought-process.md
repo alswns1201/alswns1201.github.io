@@ -81,14 +81,15 @@ public class EventAttendee {
 
 ```java
 public interface EventAttendeeRepository extends JpaRepository<EventAttendee, String> {
-    boolean existByEventAndUser(Event event, User user);
+    boolean existsByEventAndUser(Event event, User user);
 }
 
 public interface EventRepository extends JpaRepository<Event, String> {
 }
 ```
 
-`existByEventAndUser`처럼 단순 존재 여부를 확인하는 쿼리는 메소드 쿼리로 충분하다.
+`existsByEventAndUser`처럼 단순 존재 여부를 확인하는 쿼리는 메소드 쿼리로 충분하다.
+(접두사는 정확히 `existsBy`여야 한다. `existBy`처럼 틀리면 Spring Data가 메서드 이름을 해석하지 못해 기동 시 오류가 난다.)
 Repository를 처음부터 다 채우지 않고, 서비스 로직을 짜다가 "이 조회가 필요하다"고
 판단될 때 하나씩 추가하는 게 실제 개발 순서에 가깝다.
 
@@ -97,8 +98,6 @@ Repository를 처음부터 다 채우지 않고, 서비스 로직을 짜다가 "
 ```java
 @Transactional
 public String createEvent(CreateEventRequest createEventRequest) {
-    User user = userService.findUserByEmail(createEventRequest.getUserEmail());
-
     if (createEventRequest.getEventDateTime() == null
             || createEventRequest.getEventDateTime().isBefore(LocalDateTime.now())) {
         throw new BusinessException(ErrorCode.INVALID_EVENT_DATE);
@@ -107,6 +106,8 @@ public String createEvent(CreateEventRequest createEventRequest) {
             || createEventRequest.getLocation() == null) {
         throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
     }
+
+    User user = userService.findUserByEmail(createEventRequest.getUserEmail());   // 검증을 통과한 뒤에 조회
 
     Event event = Event.builder()
             .title(createEventRequest.getTitle())
@@ -117,11 +118,6 @@ public String createEvent(CreateEventRequest createEventRequest) {
             .eventType(createEventRequest.getEventType())
             .build();
     Event saved = eventRepository.save(event);
-
-    boolean alreadyExists = eventAttendeeRepository.existByEventAndUser(saved, user);
-    if (alreadyExists) {
-        throw new BusinessException(ErrorCode.CREW_USER_DUPLICATED);
-    }
 
     EventAttendee eventAttendee = EventAttendee.builder()
             .event(event)
@@ -136,9 +132,13 @@ public String createEvent(CreateEventRequest createEventRequest) {
 검증을 저장보다 먼저 하는 이유는 단순하다 — 잘못된 입력값으로 DB에 쓰기 작업을
 시도하고 나서 실패하는 것보다, 쓰기 전에 걸러내는 게 불필요한 쿼리를 줄인다.
 `@Transactional`이 메서드 전체를 감싸고 있으므로, `Event` 저장 후
-`EventAttendee` 저장 사이에 예외가 나도(예: 중복 참석자 체크 실패) 앞서 저장한
-`Event`까지 롤백된다 — 이게 두 테이블에 걸친 저장을 하나의 메서드 안에 묶어두는
-이유다.
+`EventAttendee` 저장에서 예외가 나도 앞서 저장한 `Event`까지 롤백된다 — 이게 두 테이블에 걸친 저장을
+하나의 메서드 안에 묶어두는 이유다.
+
+처음 초안에는 참석자를 저장하기 전에 `existsByEventAndUser`로 중복을 확인했는데, **방금 만든 일정**에는
+참석자가 있을 수 없으니 이 확인은 항상 `false`였다. 중복 확인이 의미 있는 곳은 "다른 사용자가 기존 일정에
+참석 신청"하는 흐름이다. 그리고 그 흐름에서도 "조회 → 없으면 저장"은 동시 요청 두 개가 둘 다 통과할 수 있으므로,
+최종 방어는 `event_attendee(event_id, user_id)`에 거는 **UNIQUE 제약**이 맡는다.
 
 `Location`은 `@Embeddable`로 뽑았다 — 위도/경도/주소 같은 필드들이 항상
 `Event`에 종속되어 존재하고, 독립적으로 조회되거나 삭제될 일이 없기 때문이다.
@@ -147,7 +147,7 @@ public String createEvent(CreateEventRequest createEventRequest) {
 
 프론트에서도 필수값 검증을 하겠지만, 서버 쪽 예외 처리는 별개로 필요하다 — 클라이언트
 검증은 우회 가능하기 때문이다. 이 요구사항에서 실제로 나올 수 있는 예외 세 가지:
-날짜 누락/과거 날짜, 제목·위치 누락, 이미 참석 중인 사용자의 중복 등록. 기존에
+날짜 누락/과거 날짜, 제목·위치 누락, (참석 신청 흐름에서) 이미 참석 중인 사용자의 중복 등록. 기존에
 정의해둔 `ErrorCode` enum에 상수를 추가하는 방식으로 확장했다 — 새 예외 상황이
 생길 때마다 enum에 항목을 더하는 패턴은 [별도 글](/posts/spring-restcontrolleradvice-exception-handling/)에서
 다룬 예외 처리 구조와 동일하다.
@@ -179,7 +179,6 @@ public class EventServiceTest {
 
         Mockito.when(userService.findUserByEmail(createEventRequest.getUserEmail())).thenReturn(user);
         Mockito.when(eventRepository.save(Mockito.any(Event.class))).thenReturn(event);
-        Mockito.when(eventAttendeeRepository.existByEventAndUser(Mockito.any(), Mockito.any())).thenReturn(false);
 
         String result = eventService.createEvent(createEventRequest);
 

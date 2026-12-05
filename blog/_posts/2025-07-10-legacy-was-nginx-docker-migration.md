@@ -61,7 +61,7 @@ Nginx 설정에서 특히 눈여겨봐야 할 건 `proxy_pass` 부분이다 — 
 중요하다. 버전이 다르면 WAR가 배포는 되어도 미묘한 동작 차이가 날 수 있다.
 
 ```dockerfile
-FROM tomcat:9.0-jdk11-openjdk
+FROM tomcat:9.0-jdk11-temurin   # openjdk 기반 태그는 더 이상 갱신되지 않는다
 COPY ./ROOT.war /usr/local/tomcat/webapps/
 ```
 
@@ -119,12 +119,25 @@ services:
   배포 중"인 짧은 구간에 Nginx가 먼저 요청을 넘기면 502가 날 수 있다 — 트래픽이 있는
   환경으로 갈수록 `depends_on`만으로는 부족하고 healthcheck를 별도로 구성해야 한다.
 
+```yaml
+  was:
+    build: { context: ./was }
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 10s
+      retries: 5
+  nginx:
+    depends_on:
+      was:
+        condition: service_healthy   # WAS가 실제로 응답할 때까지 기다린다
+```
+
 ## 4단계: DNS 전환
 
 마지막은 도메인의 A 레코드를 새 서버의 공인 IP로 바꾸는 것이다. 여기서 놓치기 쉬운
-건 **DNS 전파(propagation) 시간**이다 — 몇 분에서 최대 48시간까지 걸릴 수 있어서,
-전환 직후 일부 사용자는 여전히 예전 서버로 요청이 갈 수 있다. 이 기간 동안은 예전
-서버를 바로 내리지 말고 최소한 읽기 전용으로라도 살려두는 편이 안전하다 — 그렇지
+건 **캐시된 옛 주소**다. 각 리졸버는 레코드를 TTL 동안 캐시하므로, TTL이 하루로 걸려 있었다면
+전환 후 최대 하루 동안 일부 사용자는 여전히 예전 서버로 간다. 그래서 전환 하루 이틀 전에 **TTL을 미리
+짧게(예: 60~300초) 낮춰 두고**, 전환 후 안정되면 다시 올린다. 그래도 TTL을 무시하는 리졸버가 있을 수 있으므로 예전 서버를 바로 내리지 말고 최소한 읽기 전용으로라도 살려두는 편이 안전하다 — 그렇지
 않으면 전파가 덜 된 사용자들이 그 창구에서 서비스 장애를 겪는다.
 
 ## 정리

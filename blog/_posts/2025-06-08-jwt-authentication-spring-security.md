@@ -43,6 +43,9 @@ public String generateToken(Authentication authentication) {
 }
 ```
 
+(jjwt 0.12부터는 `setSubject`·`setExpiration`·`signWith(key, SignatureAlgorithm)` 대신
+`subject()`·`expiration()`·`signWith(key)`를 쓴다. 키 길이로 알고리즘이 정해진다.)
+
 토큰 생성/검증 로직을 한 클래스에 모으는 이유는 단순 편의가 아니라, **서명 키를
 다루는 지점을 하나로 좁히기 위해서**다. 서명 키가 여러 클래스에 흩어져 있으면 키
 교체(rotation) 한 번 하려 해도 코드 전체를 뒤져야 한다.
@@ -108,3 +111,8 @@ Spring Security의 필터 체인이 **등록 순서대로 실행**되기 때문�
 - 인증을 필터 단에서 처리하는 이유는 컨트롤러별 누락을 구조적으로 막기 위해서다.
 - Access/Refresh 분리 없이 장수명 Access Token 하나만 쓰는 구성은 탈취 시 피해
   범위가 크다 — 실서비스로 갈수록 이 부분을 보완해야 한다.
+
+즉시 무효화가 필요할 때 토큰에 세션 ID를 넣고 Redis로 생사를 확인하는 구조는
+[서버가 여러 대일 때 로그인 세션 다루기](/posts/redis-session-multi-server/)에,
+토큰이 없거나 만료됐을 때 401/403을 정확히 나누는 방법은
+[JWT 인증에서 401과 403을 정확히 나누는 법](/posts/jwt-401-vs-403-entrypoint-accessdenied/)에 이어서 정리했다.

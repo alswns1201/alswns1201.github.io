@@ -59,7 +59,11 @@ public class OAuthProviderFactory {
     }
 
     public OAuthProvider getProvider(SocialType socialType) {
-        return providers.get(socialType);
+        OAuthProvider provider = providers.get(socialType);
+        if (provider == null) {
+            throw new BusinessException(ErrorCode.UNSUPPORTED_SOCIAL_TYPE);   // null 대신 명확한 예외
+        }
+        return provider;
     }
 }
 ```
@@ -81,23 +85,26 @@ public class AuthService {
 
     private final OAuthProviderFactory providerFactory;
 
-    @Transactional
     public String login(OAuthLoginRequestDto req) {
         OAuthProvider provider = providerFactory.getProvider(req.getSocialType());
-        String accessToken = provider.getAccessToken(req.getAuthorizationCode());
-        OAuthUserProfile userProfile = provider.getUserProfile(accessToken);
+        String accessToken = provider.getAccessToken(req.getAuthorizationCode());   // 외부 호출
+        OAuthUserProfile userProfile = provider.getUserProfile(accessToken);         // 외부 호출
 
-        User user = registerOrLoginUser(userProfile, req);
+        User user = userRegistrar.registerOrLogin(userProfile, req);   // @Transactional, 다른 빈
         return createJwtToken(user);
     }
 }
 ```
 
+`login()` 전체에 `@Transactional`을 붙이면 카카오·구글 서버를 기다리는 동안 DB 연결을 붙잡는다.
+외부 호출은 트랜잭션 밖에서 하고, DB에 쓰는 회원가입/조회만 짧은 트랜잭션으로 둔다
+([외부 API 호출을 DB 트랜잭션 밖으로 빼는 이유](/posts/external-api-call-outside-transaction/)).
+
 `if (provider == "kakao")` 같은 분기문이 사라진다. 애플 로그인을 추가해야 한다면
 `AppleOAuthProvider` 구현체 하나만 만들고 `@Component`를 붙이면 끝난다 — 기존
 코드는 한 줄도 안 바뀐다.
 
-## 원문에 없던 것: 이 설계가 안 잡아주는 보안 문제
+## 이 설계가 안 잡아주는 보안 문제
 
 전략 패턴이 잡아주는 건 **코드 구조**다. 소셜 로그인 자체의 보안 문제는 이 설계와
 별개로 여전히 신경 써야 한다.
@@ -107,7 +114,7 @@ public class AuthService {
   검증해야 한다. 이게 없으면 공격자가 자신의 인가 코드를 피해자 세션에 흘려넣는
   방식의 CSRF 공격이 가능해진다. `OAuthProvider` 인터페이스 어디에도 이 검증
   책임이 명시돼 있지 않다는 점이 이 설계의 사각지대다 — 별도로 필터나
-  `AuthService` 진입 시점에 넣어줘야 한다.
+  `AuthService` 진입 시점에 넣어줘야 한다. 인가 코드 가로채기까지 막으려면 PKCE(`code_verifier`/`code_challenge`)도 함께 쓴다.
 - **redirect_uri 검증**: 소셜 플랫폼 콘솔에 등록된 redirect_uri와 실제 요청의
   redirect_uri가 정확히 일치하는지는 플랫폼 쪽에서 검증하지만, 여러 환경(로컬,
   스테이징, 프로덕션)의 URI를 전부 등록해두는 실수를 하면 검증이 느슨해질 수

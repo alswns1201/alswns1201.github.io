@@ -33,8 +33,12 @@ CREATE TABLE `users` (
   빠르다.
 - **UNIQUE KEY (login_id)**: 로그인 시 가장 먼저 실행되는 쿼리라 중요도가 높다.
 
-이 두 개는 데이터베이스 설계에서 거의 필수다. 문제는 그다음, 카디널리티가 낮은
-컬럼에 건 일반 인덱스다.
+이 두 개는 데이터베이스 설계에서 거의 필수다. 다만 이 테이블의 PK는 `CHAR(36)` UUID라는 점을 짚고 넘어가자.
+InnoDB의 보조 인덱스는 행을 찾기 위해 **PK 값을 함께 저장**하므로, 36바이트 PK는 `login_id`·`status`·`last_login_at`
+인덱스마다 붙어 모든 인덱스를 키운다. 무작위 값이라 삽입 위치도 흩어진다. 새로 만든다면 정수형 PK나
+`BINARY(16)` 시간순 UUID를 검토한다([UUID vs Sequential ID](/posts/uuid-vs-sequential-id/)).
+
+문제는 그다음, 카디널리티가 낮은 컬럼에 건 일반 인덱스다.
 
 ## 인덱스가 독이 되는 지점: 카디널리티
 
@@ -86,7 +90,8 @@ KEY idx_users_status_created_at (status, created_at)
 (leftmost prefix rule)**이라고 부른다 — 복합 인덱스는 왼쪽부터 순서대로 매칭되는
 조건에만 효율적으로 쓰인다. `WHERE created_at = '...'`만 있는 쿼리는
 `(status, created_at)` 인덱스를 제대로 활용하지 못한다(`status` 조건이 없으므로
-인덱스의 첫 컬럼부터 시작할 수 없다). 일반적으로 `=` 조건으로 쓰이거나 범위가
+인덱스의 첫 컬럼부터 시작할 수 없다). MySQL 8.0.13부터는 첫 컬럼의 값 종류가 아주 적으면 값마다 건너뛰며
+찾는 **스킵 스캔**을 쓰기도 하지만, 기대할 만한 기본 동작은 아니다. 일반적으로 `=` 조건으로 쓰이거나 범위가
 좁은(카디널리티 높은) 컬럼을 앞에 두는 게 정석이지만, 실제 쿼리 패턴을 봐야
 정확히 판단할 수 있다.
 
@@ -108,3 +113,6 @@ KEY idx_users_status_created_at (status, created_at)
 5. `EXPLAIN`으로 실제 실행 계획을 확인하고, 통계가 오래됐다면 `ANALYZE TABLE`도
    의심해본다.
 6. 필요한 곳에만 건다 — 과도한 인덱스는 쓰기 성능과 저장 공간을 갉아먹는다.
+
+인덱스만으로 쿼리에 답하는 커버링 인덱스와 OFFSET이 커질 때의 문제는
+[OFFSET이 커질수록 느려지는 이유](/posts/large-offset-pagination-covering-index/)에서 이어진다.

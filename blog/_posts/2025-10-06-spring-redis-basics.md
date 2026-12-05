@@ -55,6 +55,22 @@ public class RedisConfiguration {
 형태가 된다. 이 설정을 빼먹은 채로 배포하고 나서야 "왜 캐시 값이 깨져 보이지"라고
 묻는 경우가 흔하다.
 
+```java
+@Bean
+public RedisTemplate<String, Object> redisTemplate(RedisConnectionFactory factory) {
+    RedisTemplate<String, Object> template = new RedisTemplate<>();
+    template.setConnectionFactory(factory);                 // Boot가 spring.data.redis.* 로 만들어 둔 것을 주입
+    template.setKeySerializer(new StringRedisSerializer());
+    template.setHashKeySerializer(new StringRedisSerializer());
+    template.setValueSerializer(new GenericJackson2JsonRedisSerializer());   // JSON + 타입 정보
+    template.setHashValueSerializer(new GenericJackson2JsonRedisSerializer());
+    return template;
+}
+```
+
+Spring Boot는 `spring.data.redis.host/port` 설정만으로 연결 팩토리를 자동으로 만들어 주므로,
+위처럼 `LettuceConnectionFactory`를 직접 만들 필요는 없다. 문자열만 다룬다면 처음부터 `StringRedisTemplate`을 쓰면 된다.
+
 ## 값 캐싱: ValueOperations
 
 ```java
@@ -79,14 +95,15 @@ public class RedisValueCache {
 TTL을 명시하지 않고 `set(key, data)`만 호출하면 해당 키는 **영구히** 남는다. 캐시
 용도로 Redis를 쓰면서 TTL을 빼먹으면, 시간이 지날수록 오래된/만료됐어야 할 데이터가
 쌓여 메모리를 잠식한다 — Redis는 기본적으로 알아서 청소해주지 않는다.
+메모리가 한도(`maxmemory`)에 닿으면 그때부터는 `maxmemory-policy` 설정에 따라 쓰기가 거부되거나(`noeviction`),
+Redis가 키를 골라 지운다(`allkeys-lru` 등). 캐시와 세션처럼 성격이 다른 데이터를 한 Redis에 섞으면, 캐시 때문에 세션이 지워질 수 있다.
 
 ## 리스트 캐싱: 자료구조 선택이 곧 설계 결정이다
 
 ```java
 public void cachePersons(String key, List<PersonDTO> persons) {
-    for (PersonDTO person : persons) {
-        listOps.leftPush(key, person);
-    }
+    listOps.rightPushAll(key, persons.toArray());   // 한 번의 명령으로, 원래 순서대로
+    redisTemplate.expire(key, Duration.ofMinutes(10));
 }
 
 public List<PersonDTO> getPersonsInRange(String key, RangeDTO range) {
@@ -94,6 +111,8 @@ public List<PersonDTO> getPersonsInRange(String key, RangeDTO range) {
     return objects.stream().map(x -> (PersonDTO) x).collect(Collectors.toList());
 }
 ```
+
+`leftPush`를 반복하면 **순서가 뒤집히고**(앞에 계속 붙으므로) 요소 수만큼 네트워크 왕복이 생긴다. `rightPushAll`로 한 번에 넣는다.
 
 Java의 `List`나 일반 컬렉션 문법만으로는 Redis에 저장할 수 없다 — `ListOperations`
 같은 Redis 전용 연산을 써야 한다. 이건 단순한 API 차이가 아니라 설계 결정이다.

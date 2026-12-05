@@ -58,6 +58,30 @@ Optional<Revision<Integer, Book>> revision = repository.findRevision(id, revisio
 `revtype`이 생성(0)/수정(1)/삭제(2)를 구분하고, 삭제된 리비전은 `name`, `pages`가
 NULL로 남는다 — 삭제됐다는 사실 자체가 이력이기 때문이다.
 
+## "누가" 바꿨는지는 기본으로 안 남는다
+
+기본 `REVINFO` 테이블에는 리비전 번호와 **시각만** 있다. 감사 요구사항의 절반인 "누가"를 남기려면
+리비전 엔티티를 직접 만들고, 리비전이 생길 때마다 현재 사용자를 채우는 리스너를 붙인다.
+
+```java
+@Entity
+@RevisionEntity(UserRevisionListener.class)
+public class UserRevision extends DefaultRevisionEntity {
+    private String modifiedBy;
+    // getter/setter
+}
+
+public class UserRevisionListener implements RevisionListener {
+    @Override
+    public void newRevision(Object revisionEntity) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        ((UserRevision) revisionEntity).setModifiedBy(auth != null ? auth.getName() : "system");
+    }
+}
+```
+
+배치나 비동기 스레드처럼 SecurityContext가 없는 경로에서 바뀐 경우를 위해 기본값(`system`)을 둔다.
+
 ## 대가: 이게 공짜가 아니다
 
 편리함 뒤에는 세 가지 비용이 있다.
@@ -84,7 +108,7 @@ Envers의 존재 목적 자체가 "지워진 데이터도 이력으로 남기는
   쓰기 경로에 미치는 영향이 적다.
 - **이력 자체가 비즈니스 로직의 핵심인 도메인** (주문 상태 전이, 결제 이력 등): 단순
   스냅샷 기록으로는 부족하고, 애초에 이벤트 소싱(event sourcing)처럼 상태 변화 자체를
-  1급 데이터로 다루는 설계가 더 잘 맞는다. Envers는 "기존 CRUD 위에 감사 기능을
+  1급 데이터로 다루는 설계가 더 잘 맞는다([이벤트 소싱 글](/posts/event-sourcing-reward-points/)). Envers는 "기존 CRUD 위에 감사 기능을
   얹는" 용도에 최적화되어 있지, 이력이 곧 도메인 모델인 경우를 위한 도구가 아니다.
 
 ## 정리

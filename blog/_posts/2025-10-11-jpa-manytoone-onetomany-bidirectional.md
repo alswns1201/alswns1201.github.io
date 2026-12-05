@@ -108,7 +108,8 @@ List<Crew> findAllWithMembersFetchJoin();
 
 `DISTINCT`가 필요한 이유는 SQL 레벨의 JOIN이 Crew 하나당 Member 개수만큼 행을
 만들어내기 때문이다(카티전 곱) — DISTINCT 없이 그대로 두면 같은 Crew 객체가
-Member 수만큼 중복으로 리스트에 담긴다. 그리고 이 카티전 곱 자체가 문제다:
+Member 수만큼 중복으로 리스트에 담긴다. (Hibernate 6부터는 엔티티를 조회하는 fetch join 결과의 중복을
+자동으로 제거하므로 `distinct`가 없어도 된다. Spring Boot 3가 Hibernate 6을 쓴다.) 그리고 이 카티전 곱 자체가 문제다:
 `List<Member>` 같은 컬렉션을 Fetch Join하면 페이징(`LIMIT`/`OFFSET`)이 DB가
 아니라 애플리케이션 메모리에서 처리되어, 사실상 페이징이 안 된다고 봐야 한다.
 
@@ -131,6 +132,8 @@ JPQL을 직접 안 써도 되는 편의성이 장점이지만, 내부 동작은 
 @BatchSize(size = 100)
 private List<Member> members = new ArrayList<>();
 ```
+
+엔티티마다 붙이는 대신 `spring.jpa.properties.hibernate.default_batch_fetch_size: 100`으로 전역에 걸어 두는 경우가 많다.
 
 N번의 개별 쿼리를 `IN` 절로 묶어서 최대 100개씩 가져온다 — N+1이 N/100+1 정도로
 줄어드는 것이지 1번으로 줄지는 않는다. 대신 Crew 목록 자체는 정상적으로 페이징

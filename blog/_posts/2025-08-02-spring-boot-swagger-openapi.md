@@ -14,6 +14,9 @@ API 문서를 손으로 쓰고 유지하는 건 코드가 바뀔 때마다 같�
 dependencies { implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.1.0' }
 ```
 
+(springdoc 버전은 Spring Boot 버전과 짝이 맞아야 한다. 맞지 않으면 기동 중 `NoSuchMethodError` 같은 오류가 난다.
+springdoc 문서의 호환 표를 확인하고 고른다.)
+
 이 의존성만 추가하면 별도 설정 없이 `/swagger-ui/index.html`에서 API 문서가
 보인다. 이게 가능한 이유는 springdoc이 런타임에 Spring MVC의 `RequestMappingHandlerMapping`을
 스캔해서 컨트롤러의 매핑 정보(경로, 메서드, 파라미터, 응답 타입)를 자동으로
@@ -82,8 +85,11 @@ public class SwaggerConfig {
 파라미터 구조가 외부에 그대로 드러난다 — 공격자 입장에서는 정찰(recon) 단계를
 생략시켜주는 셈이다. 운영 환경에서는 다음 중 하나를 반드시 적용해야 한다.
 
-- `springdoc.swagger-ui.enabled=false`로 운영 프로필에서 아예 끄기
-- 또는 Swagger 관련 경로를 Security 설정에서 별도 인증/IP 제한으로 보호하기
+- `springdoc.swagger-ui.enabled=false`와 **`springdoc.api-docs.enabled=false`를 함께** 운영 프로필에서 끄기
+- 또는 Swagger 관련 경로(`/swagger-ui/**`, `/v3/api-docs/**`)를 Security 설정에서 별도 인증/IP 제한으로 보호하기
+
+UI만 끄고 `api-docs`를 남겨 두면, 화면은 안 보여도 `/v3/api-docs`에서 **전체 API 명세 JSON**이 그대로 내려온다.
+UI는 이 JSON을 보기 좋게 그려 주는 껍데기일 뿐이다.
 
 개발 편의를 위해 열어둔 문서 UI가 그대로 운영까지 따라가는 실수는 생각보다 흔하다.
 

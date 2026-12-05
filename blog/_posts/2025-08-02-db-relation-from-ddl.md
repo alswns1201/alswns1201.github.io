@@ -30,12 +30,12 @@ CREATE TABLE jwt_tokens (
 ## 1:1 — FK에 UNIQUE를 "추가로" 걸었을 때
 
 ```sql
+-- 방법 1: FK를 그대로 PK로 쓴다
 CREATE TABLE user_details (
   user_id CHAR(36) NOT NULL,
   bio     TEXT,
-  PRIMARY KEY (user_id),
-  FOREIGN KEY (user_id) REFERENCES users(user_id),
-  UNIQUE (user_id)
+  PRIMARY KEY (user_id),                              -- PK = UNIQUE + NOT NULL
+  FOREIGN KEY (user_id) REFERENCES users(user_id)
 );
 ```
 
@@ -43,11 +43,21 @@ CREATE TABLE user_details (
 자동으로 UNIQUE 성질을 갖고(PK 자체가 UNIQUE + NOT NULL이므로), 결과적으로
 "한 유저당 정확히 하나의 행만" 존재할 수 있다.
 
-**여기서 실무에서 자주 놓치는 포인트**: FK 컬럼을 PK로 쓰지 않고 별도 PK를 두면서
+```sql
+-- 방법 2: 별도 PK + FK에 UNIQUE
+CREATE TABLE user_profiles (
+  profile_id BIGINT PRIMARY KEY,
+  user_id    CHAR(36) NULL,
+  FOREIGN KEY (user_id) REFERENCES users(user_id),
+  UNIQUE (user_id)
+);
+```
+
+**여기서 실무에서 자주 놓치는 포인트**: 방법 2처럼 FK 컬럼을 PK로 쓰지 않고 별도 PK를 두면서
 FK에 UNIQUE만 추가한 경우도 1:1이다. 즉 "PK=FK"는 1:1을 만드는 여러 방법 중 하나일 뿐,
 필요조건이 아니다. 판별 기준은 항상 **UNIQUE 여부**이지 "PK와 FK가 같은 컬럼인가"가 아니다.
 
-또 하나, `user_id`가 NULL을 허용하면 "선택적 1:1"(optional 1:1)이 되고 NOT NULL이면
+또 하나, 방법 2에서 `user_id`가 NULL을 허용하면 "선택적 1:1"(optional 1:1)이 되고 NOT NULL이면
 "필수 1:1"(mandatory 1:1)이 된다. JPA로 옮기면 `@OneToOne` + `optional = false/true`
 차이가 여기서 나온다 — DDL의 NULL 허용 여부를 안 보고 매핑하면 실제 제약과 엔티티 설계가
 어긋난다.

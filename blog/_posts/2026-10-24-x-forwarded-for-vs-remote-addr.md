@@ -214,7 +214,7 @@ CloudFront IP는 사설 대역이 아니라 `internal-proxies`에 걸리지 않�
 3. 로컬(ALB 없음)에서는 연결 상대가 `127.0.0.1` 또는 `0:0:0:0:0:0:0:1`(IPv6 루프백)이다.
    로컬에서 IPv6 주소가 찍히는 이유는 [IPv4와 IPv6 차이](/posts/ipv4-vs-ipv6/)에 정리했다.
 
-## 한 줄 정리
+## 정리
 
 > `getRemoteAddr()`는 TCP 연결 상대라 ALB 뒤에서는 ALB IP가 나오고, `X-Forwarded-For`는 클라이언트가 위조할 수 있는 헤더다.
 > ALB를 **append**로 두면 맨 오른쪽 값은 ALB가 붙인 믿을 수 있는 값이 되고,

@@ -259,7 +259,7 @@ public class NoticeMailListener {
 - **반송(bounce)·스팸 신고(complaint) 비율**이 높으면 SES가 계정 발송을 막을 수 있다. 존재하지 않는 주소로 계속 보내지 않도록, SNS 알림으로 반송을 받아 처리하는 것까지 고려한다.
 - `SesClient`는 **빈 하나로 재사용**한다. 매번 `build()`하면 커넥션 풀이 계속 새로 만들어진다.
 
-## 한 줄 정리
+## 정리
 
 > SES 콘솔에서 도메인 인증·샌드박스 해제를 하고, AWS SDK v2(BOM + `ses` 모듈)의 `SesClient`를 빈으로 등록한다.
 > 디자이너 HTML은 변수(`{{name}}`)를 넣어 JSON 템플릿으로 SES에 등록하고, 서버는 `sendTemplatedEmail`로 템플릿 이름과 변수 값만 보낸다.

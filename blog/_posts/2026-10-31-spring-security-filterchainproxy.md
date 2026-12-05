@@ -221,7 +221,7 @@ Secured GET /api/orders
 시작 로그(`DEBUG`)에는 체인마다 어떤 필터가 들어 있는지 `Will secure ... with filters: [...]` 형태로 찍힌다.
 "이 경로에 인증이 안 걸린다"는 문의가 오면 먼저 이 로그로 **어떤 체인을 탔는지**부터 확인한다.
 
-## 한 줄 정리
+## 정리
 
 > 서블릿 컨테이너에는 `DelegatingFilterProxy` 하나만 등록되고, 이게 스프링 빈 `FilterChainProxy`에 위임한다.
 > `FilterChainProxy`는 모든 `SecurityFilterChain`을 `@Order` 순서로 들고 있다가 **처음 맞는 체인 하나만** 실행한다.

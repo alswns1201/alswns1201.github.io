@@ -204,7 +204,7 @@ server:
 `SameSite=None; Secure`가 필요하고, Safari·Firefox처럼 third-party 쿠키를 기본으로 막는 브라우저에서는 그래도 안 실릴 수 있다.
 이럴 때는 프론트 서버가 API를 대신 호출하는 BFF 구조나 같은 도메인 아래 프록시를 두는 쪽을 검토한다. ([BFF 구조와 인증](/posts/bff-architecture-and-auth/) 참고)
 
-## 한 줄 정리
+## 정리
 
 > CORS와 SameSite는 서버가 응답 헤더로 규칙을 알려 주고 **브라우저가 지키는** 규칙이다.
 > CORS는 "다른 origin의 응답을 JS가 읽어도 되는가", SameSite는 "cross-site 요청에 쿠키를 실어도 되는가"를 정한다.

@@ -189,7 +189,7 @@ public FilterRegistrationBean<JwtAuthFilter> jwtAuthFilterRegistration(JwtAuthFi
 
 또는 처음부터 `@Component`를 붙이지 않고 Security 설정에서 `new`로 만들어 넣는다.
 
-## 한 줄 정리
+## 정리
 
 > 서블릿 필터는 FORWARD·ERROR·ASYNC 같은 내부 디스패치 때 같은 요청에서 다시 실행될 수 있다.
 > `OncePerRequestFilter`는 요청 속성에 표시를 남겨 **요청당 한 번만** 실행되게 하고,

@@ -1,5 +1,5 @@
 ---
-title: "md 구성 및 claude 사용"
+title: "Claude Code를 프로젝트에 붙이며 — CLAUDE.md 구성(하네스)과 컨텍스트 관리"
 date: 2026-06-28
 categories: [LLM]
 redirect_from:

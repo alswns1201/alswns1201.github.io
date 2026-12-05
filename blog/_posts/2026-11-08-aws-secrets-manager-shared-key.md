@@ -36,22 +36,13 @@ partner:
 
 ## 2. Parameter Store와 Secrets Manager
 
-둘 다 "설정 값을 AWS에 두고 IAM으로 읽기 권한을 준다"는 점은 같다. Parameter Store도 `SecureString` 타입이면 KMS로 암호화된다.
+둘 다 "값을 AWS에 암호화해 두고 IAM으로 읽기 권한을 준다"는 점은 같다. 이 글의 상황에 필요한 차이만 짚으면 이렇다.
 
-| | SSM Parameter Store | Secrets Manager |
-|---|---|---|
-| 용도 | 설정 값 전반 (URL, 플래그, 비밀 값도 가능) | **비밀 값 전용** |
-| 비용 | 표준 파라미터는 무료 | 시크릿 1개당 월 약 $0.40 + API 호출 비용 |
-| 값 크기 | 표준 4KB / 고급 8KB | 64KB (JSON 통째로 넣기 좋다) |
-| 자동 교체(rotation) | 없음 | Lambda로 주기 교체, RDS 등은 관리형 교체 지원 |
-| 버전 | 파라미터 히스토리 | `AWSCURRENT` / `AWSPREVIOUS` 같은 **버전 단계(staging label)** |
-| 다른 계정과 공유 | 고급 티어 + AWS RAM 공유 | **리소스 기반 정책**으로 직접 허용 |
+- **다른 계정이 같은 값을 읽어야 한다** → Secrets Manager는 시크릿에 리소스 정책을 붙여 다른 계정의 역할을 직접 허용할 수 있다(4절).
+- **여러 값을 한 묶음으로 바꿔야 한다** → Secrets Manager는 JSON 묶음과 버전 단계(`AWSCURRENT`/`AWSPREVIOUS`)로 관리한다(5절).
+- **외부 파트너가 발급한 키처럼 우리가 못 바꾸는 값만 있다** → 자동 교체를 못 쓰니 비용상 Parameter Store `SecureString`도 충분하다.
 
-고르는 기준은 이렇다. (처리량·복제·연동까지 더 자세한 비교는 [Secrets Manager와 Parameter Store는 무엇이 다른가](/posts/secrets-manager-vs-parameter-store/)에 정리했다.)
-
-- 값을 **우리가 주기적으로 바꿀 수 있고 바꿔야 한다** (DB 비밀번호 등) → Secrets Manager의 자동 교체가 의미 있다.
-- **외부 파트너가 발급한 키**처럼 우리 마음대로 못 바꾸는 값 → 자동 교체는 못 쓴다. 비용만 보면 Parameter Store로도 충분하다.
-- **여러 계정이 같은 값을 읽어야 한다**, JSON 구조로 여러 값을 묶어 두고 싶다 → Secrets Manager가 편하다.
+비용·처리량·교체·복제·연동까지 전체 비교는 [Secrets Manager와 Parameter Store는 무엇이 다른가](/posts/secrets-manager-vs-parameter-store/)에 따로 정리했다.
 
 ## 3. "Secrets Manager를 구성했다"는 건 어디까지인가
 

@@ -1,5 +1,5 @@
 ---
-title: "데이터베이스 인덱스, 제대로 알고 썼더니 빛이 났다 (Feat. MySQL users 테이블)"
+title: "MySQL 인덱스 기본기 — 카디널리티, 복합 인덱스 순서, 인덱스의 비용"
 date: 2025-08-22
 categories: [DB]
 ---

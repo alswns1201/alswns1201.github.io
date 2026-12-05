@@ -1,5 +1,5 @@
 ---
-title: "API 호출 발전 과정 그리고, RestAPI(with Spring)"
+title: "Java·Spring의 HTTP 클라이언트 발전 과정 — HttpURLConnection부터 WebClient까지"
 date: 2025-05-20
 categories: [Java/Spring]
 ---

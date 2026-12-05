@@ -149,7 +149,7 @@ public String createEvent(CreateEventRequest createEventRequest) {
 검증은 우회 가능하기 때문이다. 이 요구사항에서 실제로 나올 수 있는 예외 세 가지:
 날짜 누락/과거 날짜, 제목·위치 누락, 이미 참석 중인 사용자의 중복 등록. 기존에
 정의해둔 `ErrorCode` enum에 상수를 추가하는 방식으로 확장했다 — 새 예외 상황이
-생길 때마다 enum에 항목을 더하는 패턴은 [별도 글](/posts/controlleradvice-exception-handling/)에서
+생길 때마다 enum에 항목을 더하는 패턴은 [별도 글](/posts/spring-restcontrolleradvice-exception-handling/)에서
 다룬 예외 처리 구조와 동일하다.
 
 ## 6) 테스트: "이 서비스 메서드 하나"만 검증한다

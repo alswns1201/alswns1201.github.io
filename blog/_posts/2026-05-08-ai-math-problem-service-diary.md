@@ -1,5 +1,5 @@
 ---
-title: "수학문제 변형 실습을 통한 LLM 사용"
+title: "기출문제 변형 서비스로 LLM·RAG 직접 붙여 보기 — Kafka, 벡터 DB, Claude API"
 date: 2026-05-08
 categories: [LLM]
 redirect_from:

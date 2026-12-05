@@ -1,7 +1,7 @@
 ---
 title: "X-Forwarded-For와 getRemoteAddr() 차이, ALB append 확인과 Spring native 설정"
 date: 2026-10-24 10:00:00 +0900
-categories: [인프라]
+categories: [네트워크]
 ---
 
 IP별 요청 제한을 걸면서 **"클라이언트 IP를 어디서 읽어야 하나"**를 정리할 일이 생겼다.

@@ -133,6 +133,11 @@ curl -i https://link.example.com/.well-known/apple-app-site-association
 
 규격 제공자가 검증 도구를 주는 경우도 많다(Google Digital Asset Links 검증 API, Apple 개발자 문서의 AASA 확인 방법, OIDC 클라이언트 라이브러리의 discovery 로그).
 
+## 예시
+
+QR로 앱을 여는 서비스에서 API 서버가 두 앱 링크 확인 파일(`apple-app-site-association`, `assetlinks.json`)을 직접 응답하게 만들었다.
+정적 파일 대신 컨트롤러로 응답해 Content-Type을 JSON으로 고정하고, 개발 도메인은 개발계 앱, 운영 도메인은 운영계 앱을 가리키도록 앱 식별값을 환경 설정으로 뺐다. 같은 공개 도메인에서 앱이 없을 때의 스토어 이동 주소와 약관 페이지도 함께 제공한다.
+
 ## 흔한 실수
 
 - **숨김 파일 차단 규칙에 같이 걸린다.** nginx `location ~ /\.`, Jekyll의 점 폴더 제외.

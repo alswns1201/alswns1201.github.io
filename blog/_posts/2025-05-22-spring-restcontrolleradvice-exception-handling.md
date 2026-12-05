@@ -1,7 +1,9 @@
 ---
-title: "Spring 예외 처리: @ExceptionHandler와 @RestControllerAdvice 제대로 나누기"
+title: "Spring 예외 처리: 어디서 판단하고 어디서 응답할까 — @ExceptionHandler, @RestControllerAdvice, ErrorCode"
 date: 2025-05-22
 categories: [Java/Spring]
+redirect_from:
+  - /posts/controlleradvice-exception-handling/
 ---
 
 예외 처리를 "어디서 잡을 것인가"는 생각보다 설계 질문이다. 컨트롤러 안에서 잡을지,
@@ -106,6 +108,82 @@ public TodoDTO read(Long mno) {
   특정 API에만 있는 특이 케이스까지 전역으로 몰아넣으면 전역 핸들러가 점점
   if-else 덩어리가 된다.
 
+### 서비스에서 잡아서 삼키면 트랜잭션이 조용히 깨진다
+
+```java
+// 나쁜 예: 서비스가 예외를 잡아 로그만 남긴다
+@Transactional
+public void createCrew(CrewCreateDto dto) {
+    try {
+        if (crewRepository.existsByName(dto.getName())) {
+            throw new IllegalStateException("이미 존재하는 크루 이름입니다.");
+        }
+        crewRepository.save(newCrew);
+    } catch (IllegalStateException e) {
+        log.error("크루 생성 실패: {}", e.getMessage());   // 그다음 뭘 반환해야 할지 애매해진다
+    }
+}
+```
+
+가장 위험한 건 트랜잭션이다. 서비스 안에서 예외를 catch해 삼키면 `@Transactional`은 메서드가
+정상 종료했다고 보고 **롤백하지 않는다.** "잡아서 로깅만 했을 뿐인데" DB에는 일부만 반영된 채로
+커밋될 수 있다. 서비스가 "사용자에게 뭐라고 보여 줄지"까지 고민하게 되는 것도 문제다.
+그래서 서비스는 **던지기만 하고**, 컨트롤러는 **통과시키고**, 전역 핸들러가 **응답으로 바꾼다.**
+
+## ErrorCode로 실패 케이스를 한 곳에 모은다
+
+서비스가 던질 예외를 매번 새로 만들지 않고, 실패 케이스와 HTTP 상태·메시지를 enum 한 곳에 모은다.
+
+```java
+@Getter
+@RequiredArgsConstructor
+public enum ErrorCode {
+    CREW_NOT_FOUND(HttpStatus.NOT_FOUND, "해당 크루를 찾을 수 없습니다."),
+    CREW_NAME_DUPLICATED(HttpStatus.CONFLICT, "이미 존재하는 크루 이름입니다.");
+
+    private final HttpStatus status;
+    private final String message;
+}
+
+@Getter
+public class BusinessException extends RuntimeException {
+    private final ErrorCode errorCode;
+    public BusinessException(ErrorCode errorCode) {
+        super(errorCode.getMessage());
+        this.errorCode = errorCode;
+    }
+}
+```
+
+```java
+@Slf4j
+@RestControllerAdvice
+public class GlobalExceptionHandler {
+
+    @ExceptionHandler(BusinessException.class)          // 우리가 예상한 실패
+    public ResponseEntity<ErrorResponse> handleBusiness(BusinessException ex) {
+        ErrorCode code = ex.getErrorCode();
+        return ResponseEntity.status(code.getStatus())
+                .body(new ErrorResponse(code.name(), code.getMessage()));
+    }
+
+    @ExceptionHandler(Exception.class)                  // 예상 못 한 실패
+    public ResponseEntity<ErrorResponse> handleUnknown(Exception ex) {
+        log.error("처리되지 않은 예외", ex);
+        return ResponseEntity.internalServerError()
+                .body(new ErrorResponse("INTERNAL_SERVER_ERROR", "서버 내부 오류입니다."));
+    }
+}
+```
+
+- 새 실패 케이스는 enum 상수 하나로 추가되고, 서비스는 고르기만 하면 된다.
+- `code.name()`(enum 상수 이름)을 응답의 오류 코드로 쓰면 클라이언트가 문자열로 분기할 수 있다.
+- **예상한 실패**는 구체적인 메시지를, **예상 못 한 실패**는 내부 정보 없이 일반화된 500만 준다.
+  이 구분이 없으면 스택트레이스나 예외 원문이 클라이언트에 그대로 노출된다.
+
+응답 본문 형식을 표준(RFC 9457)에 맞추는 방법은
+[Spring Boot Problem Details 글](/posts/spring-boot-problem-details/)에 정리했다.
+
 ## 실무에서 자주 놓치는 지점: 예외 타입의 세분화
 
 `MethodArgumentNotValidException`과 `MethodArgumentTypeMismatchException`처럼
@@ -116,3 +194,10 @@ Spring이 이미 세분화해서 던져주는 예외를 뭉뚱그려 하나의 `
 좋아진다. 반대로 너무 잘게 쪼개면 `@ExceptionHandler` 메서드가 수십 개로 늘어나는데,
 이 균형점은 "클라이언트가 이 에러를 보고 다르게 행동해야 하는가"를 기준으로 잡는
 게 실용적이다 — 클라이언트 대응이 같다면 같은 핸들러로 묶어도 된다.
+
+## 정리
+
+- 예외는 **판단은 가장 가까운 곳(보통 서비스)에서 던지고, 응답 변환은 전역 핸들러에서** 한다.
+- 서비스에서 예외를 삼키면 `@Transactional` 롤백이 일어나지 않는다.
+- `@ExceptionHandler`·`@ControllerAdvice`는 DispatcherServlet 안의 예외만 잡는다. 필터 예외는 따로 처리한다.
+- 실패 케이스는 ErrorCode로 모으고, 예상 못 한 예외는 내부 정보 없이 500으로 응답한다.

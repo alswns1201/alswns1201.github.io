@@ -49,12 +49,13 @@ RestClient restClient = RestClient.builder(new HttpHost(scheme, ip, port)) // �
     ).build();
 ```
 
-`RestClient.builder()`에서 바로 타입 오류가 난다. 원인은 `elasticsearch-java`
-8.x의 `RestClient`가 **공개 API는 httpclient4 기반이고, 내부 구현에서만
-httpclient5를 쓰는 이중 구조**라는 데 있다. 즉 `RestClient.builder()`에 넘기는
-`HttpHost`와 콜백 안의 `CredentialsProvider`는 전부 httpclient4 패키지여야 한다.
-같은 클래스 이름(`HttpHost`, `BasicCredentialsProvider` 등)이 두 패키지에 다
-존재해서, IDE 자동 임포트를 무심코 받아들이면 딱 이 실수를 하게 된다.
+`RestClient.builder()`에서 바로 타입 오류가 난다. 원인은 `elasticsearch-java` 8.x가 쓰는
+low-level `RestClient`가 **Apache HttpAsyncClient 4.x(`org.apache.http.*`) 기반**이라는 데 있다.
+그래서 `RestClient.builder()`에 넘기는 `HttpHost`와 콜백 안의 `CredentialsProvider`는 전부
+httpclient4 패키지여야 한다.
+그런데 Spring Boot 3 프로젝트에는 다른 의존성을 통해 httpclient5(`org.apache.hc.*`)도 같이 들어와 있는 경우가 많고,
+같은 이름의 클래스(`HttpHost`, `BasicCredentialsProvider` 등)가 두 패키지에 다 있어서 IDE 자동 임포트가
+5를 골라 버린다. (httpclient5 기반 클라이언트 `Rest5Client`는 9.x에서 새로 추가됐다.)
 
 ```java
 import org.apache.http.HttpHost;                             // httpclient4
@@ -67,7 +68,7 @@ import org.apache.http.ssl.SSLContextBuilder;                // httpclient4
 @Bean
 public ElasticsearchClient elasticsearchClient() throws Exception {
     SSLContext sslContext = SSLContextBuilder.create()
-            .loadTrustMaterial(null, (chain, authType) -> true) // 자체 서명 인증서 신뢰
+            .loadTrustMaterial(null, (chain, authType) -> true) // 개발용: 모든 인증서 신뢰 (운영 금지)
             .build();
 
     BasicCredentialsProvider credentialsProvider = new BasicCredentialsProvider();
@@ -91,7 +92,10 @@ public ElasticsearchClient elasticsearchClient() throws Exception {
 ```
 
 핵심은 관련 클래스를 전부 httpclient4(`org.apache.http.*`) 패키지로 통일하는
-것이다. 버전이 섞이면 컴파일 타임 타입 불일치로 바로 걸리긴 하지만, 에러
+것이다.
+
+> 위 설정은 **모든 인증서를 신뢰하고 호스트 이름 검증도 끈** 개발용 설정이다. 운영에서는 중간자 공격을 막지 못한다.
+> 운영에서는 ES의 CA 인증서를 트러스트스토어에 넣어 `loadTrustMaterial(trustStore, null)`로 검증하고, 호스트 이름 검증도 켠다. 버전이 섞이면 컴파일 타임 타입 불일치로 바로 걸리긴 하지만, 에러
 메시지만 봐서는 "패키지를 잘못 골랐다"는 게 바로 안 와닿아서 처음엔 헤맸다.
 
 ## 함정 2 — 제네릭 타입 소거 때문에 `Map<String, Object>.class`가 안 된다
@@ -102,11 +106,9 @@ public ElasticsearchClient elasticsearchClient() throws Exception {
 Class<Map<String, Object>> clazz = Map.class; // 컴파일 에러
 ```
 
-Java 제네릭은 컴파일 타임에만 존재하고 런타임에는 지워진다(타입 소거). 그래서
-`Map<String, Object>.class`라는 표현 자체가 Java 문법에 없다 — `Map.class`(raw
-type)만 존재한다. `esClient.search()`는 결과 타입을 `Class<T>`로 요구하는데,
-제네릭이 소거된 런타임 시점에는 `Map<String, Object>`라는 타입 정보를 애초에
-전달할 방법이 없는 것이다. 우회 방법은 `Class<?>`를 경유한 강제 캐스팅이다.
+Java 제네릭은 런타임에 지워져서(타입 소거) `Map<String, Object>.class`라는 표현이 없다.
+`esClient.search()`는 결과 타입을 `Class<T>`로 요구하므로 `Class<?>`를 거친 강제 캐스팅으로 우회했다.
+원리와 다른 우회 방법(슈퍼 타입 토큰)은 [제네릭과 타입 소거](/posts/java-generics-type-erasure/)에 따로 정리했다.
 
 ```java
 @SuppressWarnings("unchecked")
@@ -125,12 +127,7 @@ public List<Map<String, Object>> search(String index, String field, String keywo
 }
 ```
 
-`(Class<Map<String, Object>>) (Class<?>) Map.class`는 `Class<?>`를 한 번 거쳐서
-캐스팅하는 우회다. 컴파일러는 이 캐스팅의 타입 안전성을 증명할 수 없기 때문에
-`unchecked` 경고를 낸다. `@SuppressWarnings("unchecked")`는 "이 캐스팅이
-불가피하다는 걸 알고 의도적으로 썼다"는 선언이지, 경고를 그냥 지우는 버튼이
-아니다 — 무분별하게 붙이면 진짜 타입 오류까지 같이 숨어버리므로, 원인이
-분명한 지점에만 최소 범위로 적용해야 한다.
+`@SuppressWarnings("unchecked")`는 이 메서드 하나에만 좁게 붙였다. 넓게 붙이면 진짜 타입 오류까지 같이 숨는다.
 
 ## 최종 구조와 검증
 
@@ -181,9 +178,9 @@ ES 서버와 클라이언트 버전이 안 맞는지, SSL 인증서 설정이 �
 - `Map`을 중첩해서 REST API를 직접 호출하는 방식은 컴파일 타임에 아무것도
   못 잡는다. `elasticsearch-java`의 빌더 기반 API로 옮기면 오타나 구조
   실수를 컴파일 타임에 잡을 수 있다.
-- `elasticsearch-java` 8.x는 공개 API가 httpclient4, 내부 구현이 httpclient5인
-  이중 구조다. SSL 설정에 쓰는 클래스는 반드시 `org.apache.http.*`(httpclient4)로
-  통일해야 한다.
+- `elasticsearch-java` 8.x의 RestClient는 httpclient4 계열 기반이다. 프로젝트에 httpclient5가 같이 있으면
+  자동 임포트가 섞이기 쉬우니, SSL·인증 설정 클래스는 `org.apache.http.*`로 통일한다.
+- 인증서를 전부 신뢰하는 설정은 개발용이다. 운영에서는 CA 인증서로 검증한다.
 - 제네릭 타입 소거 때문에 `Map<String, Object>.class`는 애초에 존재하지 않는
   문법이다. `Class<?>`를 경유한 캐스팅 + 좁은 범위의 `@SuppressWarnings("unchecked")`가
   현실적인 우회다.

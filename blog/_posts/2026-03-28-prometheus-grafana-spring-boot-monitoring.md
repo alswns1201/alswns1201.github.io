@@ -32,6 +32,18 @@ implementation 'io.micrometer:micrometer-registry-prometheus'
 변환해주는 역할이다. 이 둘의 역할이 나뉘어 있다는 걸 알아두면, 나중에 "왜 actuator만
 켰는데 prometheus 엔드포인트가 안 나오지" 같은 문제를 바로 짚을 수 있다.
 
+그리고 Actuator는 기본으로 `health` 정도만 HTTP로 노출한다. `prometheus` 엔드포인트는 명시적으로 열어야 한다.
+
+```yaml
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+```
+
+이걸 빠뜨리면 `/actuator/prometheus`가 404다. 운영에서는 이 경로를 외부에 공개하지 않도록 내부망에서만 접근하게 막는다.
+
 ### Prometheus가 어디를 긁어갈지 정의
 
 ```yaml
@@ -65,11 +77,18 @@ docker run -d -p 3000:3000 grafana/grafana
 `localhost:3000` (기본 계정 admin/admin) → Configuration → Data Sources → Prometheus →
 URL에 `http://host.docker.internal:9090` 입력 → Save & Test.
 
-여기까지 되면 `jvm_memory_bytes_used`, `process_cpu_usage`, `jvm_threads_live` 같은
-지표를 대시보드에 그래프로 그릴 수 있다. 실제로 `Executors.newFixedThreadPool(4)`로
-스레드 풀을 4개로 고정해두고 API를 호출해보면, `jvm_threads_live`가 정확히 그 개수만큼만
-움직이는 걸 눈으로 확인할 수 있다 — 문서로 읽은 "고정 크기 풀"이라는 개념이 실제로
-지켜지는지 검증하는 가장 직관적인 방법이다.
+여기까지 되면 `jvm_memory_used_bytes`, `process_cpu_usage`, `jvm_threads_live_threads` 같은
+지표를 대시보드에 그래프로 그릴 수 있다. 다만 `jvm_threads_live_threads`는 톰캣 스레드까지 포함한 **JVM 전체 스레드 수**라,
+내가 만든 풀만 보려면 풀을 Micrometer에 등록해야 한다.
+
+```java
+ExecutorService pool = ExecutorServiceMetrics.monitor(
+        meterRegistry, Executors.newFixedThreadPool(4), "work-pool");
+```
+
+이렇게 하면 `executor_pool_size_threads`, `executor_active_threads`, `executor_queued_tasks` 같은 지표가
+`name="work-pool"` 태그로 나온다. API를 몰아서 호출해 보면 활성 스레드는 4에서 멈추고 대기 작업만 늘어나는 게 보인다.
+문서로 읽은 "고정 크기 풀"이 실제로 그렇게 동작하는지 눈으로 확인하는 가장 직관적인 방법이다.
 
 ## 2) 여러 서비스로 확장: MSA 환경에서의 차이
 
@@ -115,7 +134,6 @@ Dashboards → New → Import → grafana.com Dashboard ID 입력 → 데이터 
 `docker-compose`로 묶어두면 재현 가능하고, 팀원과 그대로 공유할 수 있다.
 
 ```yaml
-version: "3"
 services:
   prometheus:
     image: prom/prometheus

@@ -94,6 +94,14 @@ trace 헤더를 실어주지 않아서 호출받는 쪽이 새 traceId를 발급
 공유했고, Zipkin에서 하나의 요청이 두 서비스를 거치는 흐름을 하나의 트레이스로 볼 수
 있었다.
 
+### Feign만의 문제가 아니다
+
+같은 원리로 다른 클라이언트에서도 끊긴다.
+
+- **RestTemplate·WebClient를 `new`로 만들면** 계측이 붙지 않는다. Spring이 주입해 주는 `RestTemplateBuilder`, `WebClient.Builder`로 만들어야 trace 헤더를 실어 보낸다.
+- **`@Async`나 직접 만든 스레드 풀**로 작업을 넘기면 trace 컨텍스트가 스레드를 건너가지 못해, 그 안의 로그와 호출은 traceId가 비거나 새로 생긴다. 컨텍스트를 넘겨주는 데코레이터(`ContextPropagatingTaskDecorator` 등)를 스레드 풀에 등록한다.
+- **메시지 큐**(Kafka, SQS)를 거치는 경우도 메시지 헤더로 trace 정보를 실어야 이어진다.
+
 ## 정리
 
 - Spring Boot 3부터는 Sleuth 대신 `Micrometer Tracing(+Brave) → Zipkin` 구조를 쓴다.

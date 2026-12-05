@@ -78,11 +78,25 @@ CircuitBreaker는 이름 그대로 회로 차단기처럼 세 상태를 오간�
   "시험적으로" 흘려보내서 서비스가 회복됐는지 확인한다. 성공률이 다시 기준을 넘으면
   CLOSED로, 아니면 다시 OPEN으로 돌아간다.
 
-위 설정에서 `slidingWindowSize(2)`, `failureRateThreshold(4)`처럼 작은 값을 쓰면
-빠르게 반응하지만, 반대로 일시적인 네트워크 튐 한두 번에도 회로가 바로 열려버릴 수
-있다. 이 값들은 "얼마나 민감하게 반응할 것인가"의 트레이드오프이지, 정답이 정해진
+`failureRateThreshold(4)`는 **실패율 4%** 라는 뜻이다. 창 크기가 2(`slidingWindowSize(2)`)면 한 번만
+실패해도 실패율 50%라 바로 열린다. 실습에서 상태 전이를 빨리 보려고 잡은 값이지 운영값이 아니다.
+이렇게 작은 값을 쓰면 빠르게 반응하지만, 일시적인 네트워크 튐 한두 번에도 회로가 바로 열려버린다.
+(기본값은 실패율 50%, 최소 호출 수 100이다.) 이 값들은 "얼마나 민감하게 반응할 것인가"의 트레이드오프이지, 정답이 정해진
 숫자가 아니다 — 트래픽 패턴과 백엔드 서비스의 정상 실패율(타임아웃, 일시적 오류)을
 보고 튜닝해야 한다.
+
+### 무엇을 실패로 셀 것인가
+
+기본 설정은 **모든 예외**를 실패로 센다. 그러면 "존재하지 않는 주문"(404)이나 입력 검증 실패(400)처럼
+상대 서비스는 멀쩡한데 요청이 틀린 경우까지 실패율에 들어가 회로가 열릴 수 있다.
+`recordExceptions`로 장애성 예외(타임아웃, 연결 실패, 5xx)만 세고, 업무 오류는 `ignoreExceptions`로 뺀다.
+
+```java
+CircuitBreakerConfig.custom()
+        .recordExceptions(IOException.class, TimeoutException.class, ServerErrorException.class)
+        .ignoreExceptions(BusinessException.class)
+        .build();
+```
 
 ## Fallback을 설계할 때 진짜 고민해야 할 것
 
@@ -99,3 +113,5 @@ CircuitBreaker는 이름 그대로 회로 차단기처럼 세 상태를 오간�
 - CLOSED → OPEN → HALF_OPEN 상태 전이를 이해해야 설정값들이 뭘 조절하는지 감이 잡힌다.
 - fallback은 "예외를 안 던지는 것"이 아니라 "호출자가 장애 상황임을 구분할 수 있게"
   설계하는 게 진짜 어려운 부분이다.
+
+재시도·타임아웃·벌크헤드와 어떤 순서로 감쌀지는 [재시도와 복원력 패턴](/posts/retry-resilience-patterns/)에서 이어서 다룬다.

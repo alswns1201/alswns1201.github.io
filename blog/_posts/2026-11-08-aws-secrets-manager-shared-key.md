@@ -47,7 +47,7 @@ partner:
 | 버전 | 파라미터 히스토리 | `AWSCURRENT` / `AWSPREVIOUS` 같은 **버전 단계(staging label)** |
 | 다른 계정과 공유 | 고급 티어 + AWS RAM 공유 | **리소스 기반 정책**으로 직접 허용 |
 
-고르는 기준은 이렇다.
+고르는 기준은 이렇다. (처리량·복제·연동까지 더 자세한 비교는 [Secrets Manager와 Parameter Store는 무엇이 다른가](/posts/secrets-manager-vs-parameter-store/)에 정리했다.)
 
 - 값을 **우리가 주기적으로 바꿀 수 있고 바꿔야 한다** (DB 비밀번호 등) → Secrets Manager의 자동 교체가 의미 있다.
 - **외부 파트너가 발급한 키**처럼 우리 마음대로 못 바꾸는 값 → 자동 교체는 못 쓴다. 비용만 보면 Parameter Store로도 충분하다.

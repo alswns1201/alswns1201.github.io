@@ -60,7 +60,7 @@ public class StreamingJsonFetcher {
                 if ("result".equals(fieldName)) {
                     parser.nextToken(); // START_ARRAY로 이동
                     while (parser.nextToken() != JsonToken.END_ARRAY) {
-                        // 배열 원소 하나만 트리로 변환 - 원소 단위로만 메모리 사용
+                        // 배열 원소 하나만 DTO로 변환 - 원소 단위로만 메모리 사용
                         ResultDto dto = objectMapper.readValue(parser, ResultDto.class);
                         chunk.add(dto);
 
@@ -152,7 +152,9 @@ END_OBJECT
 시작해야 한다.
 
 **체크포인트**: 마지막으로 성공한 URL을 DB나 Redis에 기록해두고, 재시작 시 그
-지점부터 이어서 처리하도록 설계해야 한다.
+지점부터 이어서 처리하도록 설계해야 한다. 이때 순서는 **페이지 적재 → 체크포인트 저장**이다. 반대로 하면 체크포인트만
+저장되고 적재는 실패한 페이지를 영영 건너뛴다. 적재 후 체크포인트 저장 전에 죽으면
+그 페이지를 한 번 더 처리하게 되는데, 그건 아래 멱등성으로 흡수한다.
 
 **멱등성**: 체크포인트 기반 재시작이 안전하려면 DB insert가 반드시 멱등적이어야
 한다 — 같은 URL을 두 번 처리해도 중복 저장되지 않도록 유니크 제약과 upsert를

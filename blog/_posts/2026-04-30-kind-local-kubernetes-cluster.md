@@ -27,10 +27,17 @@ kind create cluster
 클래스 파일의 버전과 실행 환경의 자바 버전이 맞아야 한다는 걸 놓치기 쉽다.
 
 ```dockerfile
-FROM eclipse-temurin:21-jdk-alpine
-COPY math-0.0.1-SNAPSHOT.jar math-0.0.1-SNAPSHOT.jar
-ENTRYPOINT ["java", "-jar", "/math-0.0.1-SNAPSHOT.jar"]
+FROM eclipse-temurin:21-jre-alpine          # 실행만 하므로 JDK가 아니라 JRE면 충분하다
+COPY math-0.0.1-SNAPSHOT.jar /app.jar
+ENTRYPOINT ["java", "-jar", "/app.jar"]
 ```
+
+```bash
+docker build -t my-app:v1 .
+kind load docker-image my-app:v1   # 로컬 이미지를 kind 노드(컨테이너) 안으로 넣는다
+```
+
+kind 노드는 도커 컨테이너라서 호스트의 도커 이미지 목록을 보지 못한다. `kind load`로 넣어 줘야 클러스터가 이미지를 찾는다.
 
 ## Deployment와 Service: "원하는 상태"를 선언한다
 
@@ -97,12 +104,32 @@ Service가 필요한 이유는 포드의 내부 주소가 재생성될 때마다
   강제한다.
 - **IfNotPresent**: 노드에 이미지가 있으면 그걸 쓰고, 없으면 외부 저장소에서 받아온다.
 
-로컬 클러스터는 도커 레지스트리에 push한 적 없는, 방금 빌드한 이미지를 쓰는 게
-일반적이다. 이때 `imagePullPolicy`가 기본값(`Always` 또는 태그에 따라 `IfNotPresent`)이면
-쿠버네티스가 존재하지도 않는 원격 저장소에서 이미지를 당겨오려다 실패한다 — 로컬에
-이미지가 멀쩡히 있는데도 `ImagePullBackOff`가 뜨는 흔한 원인이 이거다. `Never`로
-명시하면 "이 이미지는 로컬에 있는 것만 쓴다"는 의도가 분명해지고, 실수로 레지스트리를
-호출하는 일 자체가 없어진다.
+기본값은 태그에 따라 다르다. 태그가 `latest`이거나 없으면 `Always`, 그 밖의 태그(`v1` 등)면 `IfNotPresent`다.
+그래서 `my-app:latest`로 빌드해 `kind load`까지 했는데도 쿠버네티스가 원격 저장소에서 당겨오려다
+`ImagePullBackOff`가 뜨는 일이 흔하다. `v1`처럼 태그를 주고 `kind load`로 넣었다면 `IfNotPresent`로도 되지만,
+`Never`로 명시하면 "이 이미지는 로컬에 있는 것만 쓴다"는 의도가 분명해지고 실수로 레지스트리를 부르는 일이 없어진다.
+
+## NodePort로 열었는데 브라우저에서 안 열린다
+
+`nodePort: 30001`은 **노드의** 30001번 포트를 연다. 그런데 kind의 노드는 도커 컨테이너라서,
+호스트(내 PC)의 `localhost:30001`로는 바로 닿지 않는다. 방법은 둘이다.
+
+```bash
+# 1) 포트 포워딩 — 가장 간단
+kubectl port-forward svc/my-app-service 8080:80
+# → http://localhost:8080
+```
+
+```yaml
+# 2) 클러스터를 만들 때 노드 포트를 호스트에 연결 (kind create cluster --config kind.yaml)
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - containerPort: 30001
+        hostPort: 30001
+```
 
 ## Kustomization: 여러 YAML을 한 번에
 
@@ -133,7 +160,7 @@ project/
 kubectl apply -k .
 ```
 
-`commonLabels`처럼 여러 리소스에 공통으로 적용할 설정을 한 곳에 모아둘 수 있다는
+`commonLabels`(최신 kustomize에서는 `labels`로 대체 권장)처럼 여러 리소스에 공통으로 적용할 설정을 한 곳에 모아둘 수 있다는
 것도 장점이다 — 리소스가 늘어날수록 각 YAML에 같은 라벨을 반복해서 넣는 대신
 Kustomization 한 곳만 고치면 된다.
 

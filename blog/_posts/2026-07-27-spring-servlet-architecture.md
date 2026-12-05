@@ -79,14 +79,14 @@ DispatcherServlet은 내부적으로 `doDispatch()` 메서드에서 다음 순�
 
 두 계층의 위치 차이가 그대로 책임 분리 기준이 된다.
 
-- **Filter**: 서블릿 컨테이너 레벨. Spring 컨텍스트 정보(어떤 컨트롤러가
-  호출될지, `@Auth` 같은 커스텀 어노테이션 등)에 접근할 수 없다. 인증,
+- **Filter**: 서블릿 컨테이너 레벨. 아직 핸들러가 정해지기 전이라 **어떤 컨트롤러
+  메서드가 호출될지, 거기에 `@Auth` 같은 어노테이션이 붙었는지**를 알 수 없다.
+  (Spring Boot에서 필터를 빈으로 등록하면 다른 빈을 주입받는 것은 가능하다.) 인증,
   인코딩 설정, CORS처럼 **컨트롤러가 뭔지와 무관하게 모든 요청에 동일하게
   적용돼야 하는 관심사**에 적합하다.
 - **Interceptor**: DispatcherServlet 이후, Spring MVC 컨텍스트 안에서 동작하므로
   `HandlerMethod`(어떤 컨트롤러 메서드가 호출될지)에 접근할 수 있다. 특정
-  어노테이션이 붙은 메서드에만 로직을 적용하고 싶을 때, 또는 Spring 빈을
-  자유롭게 주입받아야 하는 로직에 적합하다.
+  어노테이션이 붙은 메서드에만 로직을 적용하고 싶을 때 적합하다.
 
 인증처럼 "컨트롤러에 도달하기 전에 아예 막아야 하는" 것은 Filter, 로깅처럼
 "어떤 컨트롤러가 호출됐는지 알아야 의미 있는"것은 Interceptor나 AOP로 가는
@@ -118,3 +118,6 @@ HandlerMapping과 HandlerAdapter를 통해 요청을 Controller로 연결하는 
 컨트롤러 역할을 한다. 이 두 계층의 책임 범위를 구분해서 이해하면, 인증/인코딩처럼
 컨트롤러 진입 전에 처리해야 하는 공통 관심사는 Filter로, 특정 핸들러 실행
 전후에 필요한 로직은 HandlerInterceptor로 나누어 설계하는 기준이 명확해진다.
+
+필터가 한 요청에서 여러 번 실행되는 경우는 [OncePerRequestFilter 정리](/posts/once-per-request-filter/)에,
+Spring Security 필터들이 하나의 필터로 묶이는 구조는 [FilterChainProxy 글](/posts/spring-security-filterchainproxy/)에 이어서 정리했다.

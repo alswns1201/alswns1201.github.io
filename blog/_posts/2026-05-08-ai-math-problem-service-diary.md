@@ -84,8 +84,8 @@ List<String> pages = event.getFileType() == FileType.PDF
 - **임베딩**: 문제당 ~300 토큰 × 30문제 = **약 9,000 토큰**
 - **변형 문제 생성**: 문제당 입력 500 + 출력 1,500 = 2,000 토큰 × 30문제 = **약 60,000 토큰**
 
-합치면 약 13만 토큰, Sonnet 기준(Input $3/MTok, Output $15/MTok)으로 환산하면
-OCR 약 $0.15 + 임베딩 약 $0.02 + 변형 생성 약 $0.75로 **총 $0.92 정도**다. 다만
+합치면 약 13만 토큰이다. 품질 때문에 모델을 Sonnet급(Input $3/MTok, Output $15/MTok)으로 올리는 경우를 기준으로 잡으면
+OCR 약 $0.15 + 변형 생성 약 $0.75로 **1회분에 1달러 안팎**이다. (임베딩은 아래처럼 로컬 모델로 돌려 API 비용이 없다. 외부 임베딩 API를 쓰면 수 센트가 더 붙는다.) 다만
 그래프/도형이 많은 페이지는 출력 토큰이 2배까지 뛸 수 있고, Kafka 재시도/에러
 처리가 붙으면 전체적으로 10~20%는 더 잡아야 한다. 정확한 측정은 결국 전체를
 한 번에 돌리기보다 1페이지씩 먼저 실행해서 `response.usage` 로그로 검증하는
@@ -135,7 +135,7 @@ Claude는 함수식(`y = x²-2x+1`) 같은 수식만 뽑아내고, 실제 렌더
 ## 3주차 끝 시점 정리
 
 - Docker Compose로 MariaDB + Kafka + Chroma 구성 완료
-- Kafka Producer/Consumer 적용 완료 (topic: `pdf-upload`)
+- Kafka Producer/Consumer 적용 완료 (topic: `pdf-uploaded`)
 - PDF → PNG 변환(그레이톤 처리로 이미지 토큰 절약) → OCR → 유형별 DB 적재
 - Chroma 벡터 저장 완료, 임베딩은 `paraphrase-multilingual-MiniLM-L12-v2`를 별도
   FastAPI 서버로 분리해서 처리 (Java 앱 → Python FastAPI → Java 앱 → ChromaDB)

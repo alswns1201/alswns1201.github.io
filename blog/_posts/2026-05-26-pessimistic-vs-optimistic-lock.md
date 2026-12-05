@@ -79,22 +79,34 @@ public void likeOptimisticLock(Long articleId, Long userId) {
 트랜잭션 B는 `WHERE version = 1`이 더 이상 맞지 않아 `OptimisticLockException`을
 던지며 실패한다.
 
-## 원문에서 빠진 것: 낙관적 락은 재시도 로직 없이는 반쪽짜리다
+## 낙관적 락은 재시도 로직 없이는 반쪽짜리다
 
 여기서 짚어야 할 지점이 있다. 위 낙관적 락 코드는 **충돌을 감지만 하고 처리하지
 않는다.** `OptimisticLockException`이 던져지면 그대로 요청이 실패한다. 실제
 프로덕션에서 쓰려면 반드시 재시도 래퍼가 필요하다.
 
 ```java
-@Retryable(
-    retryFor = ObjectOptimisticLockingFailureException.class,
-    maxAttempts = 3,
-    backoff = @Backoff(delay = 50)
-)
-public void likeWithRetry(Long articleId, Long userId) {
-    likeOptimisticLock(articleId, userId);
+@Component
+@RequiredArgsConstructor
+public class ArticleLikeFacade {
+
+    private final ArticleLikeService articleLikeService;   // likeOptimisticLock()이 있는 다른 빈
+
+    @Retryable(
+        retryFor = ObjectOptimisticLockingFailureException.class,
+        maxAttempts = 3,
+        backoff = @Backoff(delay = 50, random = true)
+    )
+    public void likeWithRetry(Long articleId, Long userId) {
+        articleLikeService.likeOptimisticLock(articleId, userId);   // 시도마다 새 트랜잭션
+    }
 }
 ```
+
+재시도는 **트랜잭션 바깥, 다른 빈에서** 감싸야 한다. 같은 클래스 안에서 `likeOptimisticLock()`을 부르면
+`@Transactional`이 적용되지 않고([private 메서드와 self-invocation](/posts/transactional-private-method/)),
+재시도를 트랜잭션 안쪽에 두면 이미 실패한 트랜잭션 안에서 같은(옛) 버전을 다시 읽게 된다.
+충돌 후 다시 시도할 때는 **새 트랜잭션에서 최신 버전을 다시 읽어야** 의미가 있다.
 
 재시도 로직이 빠진 낙관적 락은 "충돌 시 사용자에게 에러를 그대로 보여주는" 구현일
 뿐이다. 이걸 감안하면 낙관적 락의 실제 비용은 "버전 컬럼 하나"가 아니라 "재시도

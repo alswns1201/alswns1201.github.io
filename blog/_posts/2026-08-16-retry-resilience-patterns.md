@@ -1,5 +1,5 @@
 ---
-title: "재시도와 복원력 패턴: Timeout → Retry → CircuitBreaker → Fallback 조합 순서"
+title: "재시도와 복원력 패턴: Timeout, Retry, CircuitBreaker, Fallback을 어떤 순서로 감쌀까"
 date: 2026-08-16
 categories: [개발 고민/설계]
 ---
@@ -173,39 +173,74 @@ public PaymentResult processPayment(PaymentRequest request) {
 }
 ```
 
-## 조합 순서가 왜 중요한가
+## 조합 순서: 무엇이 무엇을 감싸는가
 
-이 네 가지 패턴은 따로따로 쓰는 게 아니라 겹겹이 조합해서 쓴다. 그리고 그
-**순서**가 중요하다. 일반적인 적용 순서는 다음과 같다.
+이 패턴들은 겹겹이 감싸서 쓴다. 감싸는 순서에 따라 **각 장치가 무엇을 한 번의 호출로 보는지**가 달라진다.
+
+### Resilience4j의 기본 순서
+
+Resilience4j는 어노테이션을 함께 붙이면 기본으로 이렇게 감싼다.
 
 ```
-Timeout → Retry → CircuitBreaker → Fallback
-(바깥)                              (안쪽)
+Fallback( Retry( CircuitBreaker( TimeLimiter( Bulkhead( 실제 호출 ) ) ) ) )
+바깥                                                          안쪽
 ```
 
-1. 가장 먼저 **타임아웃**으로 빨리 실패해야 다음 단계로 넘어갈 수 있다.
-2. **재시도**로 일시적 실패를 흡수한다.
-3. 그래도 반복해서 실패하면 **서킷 브레이커**가 차단한다.
-4. 최종적으로 실패하면 **폴백**이 대체 응답을 준다.
+- **타임아웃은 가장 안쪽**, 즉 **시도 한 번마다** 걸린다. 느린 시도 하나가 전체 재시도 예산을 다 먹지 않게 한다.
+- **재시도가 서킷 브레이커 바깥**에 있으므로, 서킷 브레이커는 **시도 하나하나**를 성공·실패로 센다. 실패가 쌓여 서킷이 열리면, 그 뒤의 시도는 실제 호출 없이 `CallNotPermittedException`으로 즉시 실패한다.
+- 이때 재시도가 `CallNotPermittedException`까지 다시 시도하면 의미 없는 대기만 늘어난다. 그래서 **재시도 대상에서 이 예외를 빼 둔다**(`ignoreExceptions`). 그러면 서킷이 열리는 순간 재시도도 멈추고 바로 폴백으로 간다.
+- **폴백은 가장 바깥**에서 모든 시도가 끝난 최종 결과에만 동작한다.
 
-여기서 꼭 기억해야 할 핵심은, **서킷 브레이커가 재시도를 감싸야 한다**는
-점이다. 즉 바깥쪽이 서킷 브레이커, 그 안쪽에 재시도가 들어가야 재시도까지
-통째로 묶어서 차단할 수 있다.
+### 반대로 서킷 브레이커가 재시도를 감싸면
 
-만약 순서가 반대로 — 재시도가 서킷 브레이커를 감싸면 — 서킷이 열려서
-차단된 상태인데도 재시도 로직이 계속 호출을 시도하게 되어, 서킷 브레이커로
-빠르게 실패시키려던 의도 자체가 무의미해진다.
+```
+CircuitBreaker( Retry( 실제 호출 ) )
+```
+
+서킷 브레이커는 재시도 묶음 전체를 **한 번의 호출**로 센다. 세 번 시도해서 세 번 다 실패해야 실패 1건이다. 상대가 잠깐씩 흔들리는 정도로는 서킷이 잘 열리지 않는 대신, 상대가 정말 죽었을 때 서킷이 열리기까지 더 많은 시도(= 부하)가 나간다.
+
+| | Retry가 바깥 (Resilience4j 기본) | CircuitBreaker가 바깥 |
+|---|---|---|
+| 서킷이 세는 단위 | 시도 하나하나 | 재시도 묶음 전체 |
+| 장애 시 서킷이 열리는 속도 | 빠르다 | 느리다 (재시도만큼 더 호출) |
+| 서킷이 열린 뒤 | `CallNotPermittedException`을 재시도에서 제외해야 즉시 멈춤 | 재시도 자체가 실행되지 않음 |
+
+어느 쪽이 정답이라기보다 **"서킷이 무엇을 실패로 볼 것인가"** 를 정하는 문제다. 다만 장애 상황에서 상대에게 가는 부하를 빨리 끊는 게 목적이라면 기본 순서(재시도가 바깥 + 열린 서킷 예외는 재시도하지 않음)가 더 직관적이다.
+
+### 라이브러리를 섞으면 순서가 보이지 않는다
 
 ```java
-@CircuitBreaker(name = "paymentService", fallbackMethod = "fallback")
-@Retryable(retryFor = TransientException.class, maxAttempts = 3, backoff = @Backoff(delay = 1000, multiplier = 2, random = true))
+@CircuitBreaker(name = "paymentService", fallbackMethod = "fallback")   // Resilience4j
+@Retryable(retryFor = TransientException.class, maxAttempts = 3)       // Spring Retry
+public PaymentResult processPayment(PaymentRequest request) { ... }
+```
+
+이렇게 **Spring Retry와 Resilience4j를 섞으면**, 어노테이션을 적은 순서가 아니라 두 AOP의 우선순위(`@Order`, `resilience4j.*.*AspectOrder` 설정)가 감싸는 순서를 정한다. 코드만 봐서는 어느 쪽이 바깥인지 알 수 없다.
+한 라이브러리(Resilience4j의 `@Retry` + `@CircuitBreaker`)로 맞추고, 순서를 바꾸고 싶으면 aspect order 설정을 명시하는 편이 안전하다.
+
+```java
+@Retry(name = "paymentService")                                        // 바깥: 시도 반복
+@CircuitBreaker(name = "paymentService", fallbackMethod = "fallback")  // 안쪽: 시도마다 집계
 public PaymentResult processPayment(PaymentRequest request) {
     return paymentClient.charge(request);
 }
 
 public PaymentResult fallback(PaymentRequest request, Throwable t) {
-    return PaymentResult.pending();
+    return PaymentResult.pending();   // 결제 성공을 위장하지 않는다
 }
+```
+
+```yaml
+resilience4j:
+  retry:
+    instances:
+      paymentService:
+        max-attempts: 3
+        wait-duration: 1s
+        enable-exponential-backoff: true
+        enable-randomized-wait: true
+        retry-exceptions: [com.example.TransientException]
+        ignore-exceptions: [io.github.resilience4j.circuitbreaker.CallNotPermittedException]
 ```
 
 ## 정리
@@ -217,8 +252,9 @@ public PaymentResult fallback(PaymentRequest request, Throwable t) {
 - 타임아웃 없는 재시도는 위험하다 — 타임아웃이 재시도의 전제 조건이다.
 - 폴백은 실패를 감춰서는 안 되고, 항상 안전한 방향으로만 대체 응답을 준다.
 - 벌크헤드로 의존성별 자원을 격리해 장애 범위를 한 기능으로 제한한다.
-- 조합 순서는 Timeout → Retry → CircuitBreaker → Fallback이며, 서킷
-  브레이커가 재시도를 바깥에서 감싸야 차단이 실제로 의미를 가진다.
+- 타임아웃은 시도마다(가장 안쪽), 폴백은 최종 결과에(가장 바깥) 건다.
+  재시도와 서킷 브레이커는 감싸는 순서에 따라 서킷이 세는 단위가 달라진다.
+  Resilience4j 기본(재시도가 바깥)을 쓴다면 열린 서킷 예외는 재시도에서 뺀다.
 
 여기서 다룬 패턴들(Retry, 지수 백오프+지터, 멱등성, CircuitBreaker, TimeLimiter,
 Bulkhead, 그리고 이들의 조합 순서)을 Spring Boot + Resilience4j로 직접 구현하고

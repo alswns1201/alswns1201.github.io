@@ -17,7 +17,7 @@ public StreamingResponseBody streamStockPrices(HttpServletResponse response) {
     return outputStream -> {
         for (int i = 0; i < 20; i++) {
             double price = 100 + new Random().nextDouble() * 10;
-            outputStream.write(("Stock Price: " + price + "\n").getBytes());
+            outputStream.write(("data: " + price + "\n\n").getBytes(StandardCharsets.UTF_8));   // SSE 형식
             outputStream.flush();
             Thread.sleep(1000);
         }
@@ -25,9 +25,12 @@ public StreamingResponseBody streamStockPrices(HttpServletResponse response) {
 }
 ```
 
-서블릿 기반(Spring MVC)의 방식이다. **한 요청당 스레드 하나가 붙어서, 그 스레드가
-`OutputStream`에 직접 쓰고 flush 타이밍까지 관리한다.** 명령형 — 내가 언제 무엇을 보낼지
-직접 코드로 통제한다.
+서블릿 기반(Spring MVC)의 방식이다. 요청 스레드는 바로 반환되지만, 람다는 MVC의 비동기 실행기 스레드에서 돌면서
+**스트림이 끝날 때까지 그 스레드 하나를 붙잡고** `OutputStream`에 직접 쓰고 flush 타이밍까지 관리한다.
+명령형 — 내가 언제 무엇을 보낼지 직접 코드로 통제한다.
+
+`text/event-stream`으로 보낼 때는 SSE 형식(`data: ...` 다음 빈 줄)을 지켜야 브라우저 `EventSource`가 이벤트로 읽는다.
+MVC에서 SSE를 보낸다면 형식을 대신 맞춰 주는 `SseEmitter`가 더 편하다. ([SSE 정리](/posts/sse-server-sent-events/))
 
 ## WebFlux Flux — 흐름을 정의하면 시스템이 민다
 
@@ -49,7 +52,7 @@ public Flux<String> streamStockPrice() {
 차이는 **클라이언트가 느릴 때 무슨 일이 일어나는가**다.
 
 - `StreamingResponseBody`는 클라이언트가 데이터를 천천히 읽으면 `outputStream.write()`가
-  블로킹되고, 그동안 그 요청을 처리하던 서블릿 스레드는 계속 점유된 채로 묶인다. 동시
+  블로킹되고, 그동안 스트림을 쓰던 실행기 스레드는 계속 점유된 채로 묶인다. 동시
   연결이 늘어나면 스레드풀이 그만큼 소모된다 — 스레드풀 크기가 곧 동시 스트리밍 가능
   연결 수의 상한이 된다.
 - `Flux`는 Reactive Streams 스펙의 **백프레셔(backpressure)**를 지원한다. 구독자가 처리
@@ -59,6 +62,10 @@ public Flux<String> streamStockPrice() {
 즉 "동시에 몇 개의 느린 클라이언트를 감당해야 하는가"가 선택 기준의 핵심이다. 동시
 연결이 수십 개 수준이면 스레드 점유 비용은 무시할 만하지만, 수천 개 이상으로 늘어나면
 서블릿 방식은 스레드풀 고갈로 막힌다.
+
+Java 21의 가상 스레드(`spring.threads.virtual.enabled=true`)를 쓰면 이 계산이 달라진다. 블로킹된 가상 스레드는
+OS 스레드를 놓아주므로, MVC 방식으로도 훨씬 많은 동시 연결을 버틸 수 있다. 다만 백프레셔(느린 소비자에 맞춰 생산 속도를
+줄이는 것)는 여전히 직접 챙겨야 한다.
 
 ## 그럼에도 WebFlux를 쓰지 않는 게 나은 경우
 

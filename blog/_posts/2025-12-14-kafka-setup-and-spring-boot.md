@@ -7,8 +7,7 @@ redirect_from:
   - /posts/kafka-producer-consumer-spring-boot/
 ---
 
-Kafka를 직접 설치해 보고, Spring Boot에 프로듀서·컨슈머를 붙이는 과정을 한 글에 모았다.
-아래 2개 글을 원문 그대로 섹션으로 묶었다.
+Kafka를 직접 설치해 보고, Spring Boot에 프로듀서·컨슈머를 붙이는 과정을 순서대로 정리한다.
 
 1. AWS EC2 프리티어에 Kafka 설치하기, 그리고 이 구성이 왜 개발용일 수밖에 없는가
 2. Kafka 프로듀서·컨슈머를 Spring Boot에 연동하기 — 기본 설정 다음에 봐야 할 것들
@@ -225,7 +224,7 @@ spring.kafka.consumer.auto-offset-reset=earliest
 @Service
 public class EmailSendConsumer {
 
-    @KafkaListener(topics = "email.send", groupId = "eamil-send-group")
+    @KafkaListener(topics = "email.send", groupId = "email-send-group")
     public void consumer(String message) {
         log.info("kafka message {} ", message);
         EmailSendMessage emailSendMessage = EmailSendMessage.fromJson(message);
@@ -242,22 +241,34 @@ public class EmailSendConsumer {
 
 이 코드는 로컬 실습용으로는 충분하지만, 그대로 운영에 올리면 문제가 생긴다.
 
-**1) 자동 커밋(auto-commit)의 함정**
+**1) 커밋 시점을 알고 써야 한다**
 
-설정에 명시하지 않으면 `spring.kafka.consumer.enable-auto-commit`은 기본적으로
-활성화되어 있고, 컨슈머는 메시지를 "처리했든 안 했든" 주기적으로 오프셋을 커밋한다.
-위 코드에서 `EmailSendMessage.fromJson(message)`가 예외를 던지면 어떻게 될까 —
-이미 오프셋이 커밋된 뒤라면 그 메시지는 유실된 것과 같다. 최소한 이 메시지 유형에서는
-`enable-auto-commit=false`로 두고, 처리에 성공했을 때만 수동으로
-`Acknowledgment.acknowledge()`를 호출하는 편이 안전하다.
+순수 Kafka 클라이언트는 `enable.auto.commit=true`가 기본이라 처리 여부와 상관없이 주기적으로 오프셋을 커밋한다.
+Spring Kafka는 이걸 **기본으로 끄고**, 리스너 메서드가 정상적으로 끝난 뒤 컨테이너가 커밋한다(`AckMode.BATCH`).
+그래서 "처리 전에 커밋돼서 유실"되는 일은 기본 설정에서는 잘 생기지 않는다.
+다만 리스너 안에서 작업을 **별도 스레드로 넘기고 바로 리턴**하면, 실제 처리가 끝나기 전에 커밋된다.
+처리 완료 시점을 직접 정해야 한다면 `AckMode.MANUAL`로 두고 성공했을 때 `Acknowledgment.acknowledge()`를 호출한다.
 
-**2) 실패 시 재시도/DLQ 전략 부재**
+**2) 실패했을 때 기본 동작을 바꿔야 한다**
 
-지금 코드는 예외가 나면 그냥 로그만 남기고 끝난다. 처리 실패가 일시적인 문제(DB
-커넥션 순간 끊김 등)인지 영구적인 문제(메시지 포맷이 애초에 잘못됨)인지 구분하지
-않으면, 재시도 로직 없이는 그 메시지는 그냥 사라진다. `DefaultErrorHandler` +
-`DeadLetterPublishingRecoverer`로 N번 재시도 후 실패하면 별도 DLQ 토픽으로 보내는
-구성이 실무 기본값에 가깝다.
+리스너가 예외를 던지면 Spring Kafka의 기본 `DefaultErrorHandler`가 같은 메시지를 **짧은 간격으로 몇 번(기본 9번) 재시도한 뒤,
+로그만 남기고 건너뛴다.** 즉 기본값으로는 결국 그 메시지가 사라진다. 또 메시지 형식이 깨진 경우(영구 오류)도 똑같이
+재시도하느라 그 파티션이 잠깐 멈춘다.
+그래서 보통은 재시도 간격·횟수를 정하고, 형식 오류 같은 예외는 재시도하지 않도록 지정하고,
+끝내 실패한 메시지는 `DeadLetterPublishingRecoverer`로 DLQ 토픽에 보낸다.
+
+```java
+@Bean
+DefaultErrorHandler errorHandler(KafkaTemplate<Object, Object> template) {
+    DefaultErrorHandler handler = new DefaultErrorHandler(
+            new DeadLetterPublishingRecoverer(template),          // 실패 → email.send.DLT
+            new ExponentialBackOff(1_000L, 2.0));                 // 1초, 2초, 4초 ...
+    handler.addNotRetryableExceptions(JsonProcessingException.class);   // 형식 오류는 바로 DLQ
+    return handler;
+}
+```
+
+재시도를 어디서, 언제까지 할지는 [큐 컨슈머는 재시도를 언제까지 해야 할까](/posts/queue-consumer-retry-limits/)에서 더 자세히 다뤘다.
 
 **3) 멱등성(idempotency) 문제**
 
@@ -273,7 +284,7 @@ Kafka의 기본 전달 보장은 "적어도 한 번(at-least-once)"이다 — �
 
 - **프로듀서**: 메시지 키로 순서를 보장하는가, 직렬화 객체를 재사용하는가, 전송
   실패를 감지하는가.
-- **컨슈머**: `enable-auto-commit`을 그대로 두지 않았는가, 재시도/DLQ 전략이
-  있는가, 중복 처리에 대비한 멱등성이 있는가.
+- **컨슈머**: 커밋이 실제 처리 완료 뒤에 일어나는가, 기본 에러 핸들러(재시도 후 건너뛰기) 대신
+  재시도/DLQ 전략이 있는가, 중복 처리에 대비한 멱등성이 있는가.
 
 다음에 Kafka를 다시 만지게 되면 이 여섯 가지부터 채우고 시작할 것.

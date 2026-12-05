@@ -20,7 +20,14 @@ Bucket4j는 **토큰 버킷(Token Bucket)** 알고리즘을 구현한다. 동작
 이 알고리즘이 왜 "요청 개수 세서 막기"보다 나은지가 핵심이다. 단순 카운터 방식(예:
 "1분에 60개")은 시간 창의 경계에서 버스트를 허용해버리는 문제가 있다 — 59초에 60개,
 1초 뒤(다음 창의 시작)에 또 60개를 보내면 2초 만에 120개가 통과한다. 토큰 버킷은
-토큰이 연속적으로 리필되기 때문에 이런 경계 버스트 문제가 상대적으로 덜하다.
+토큰을 **조금씩 연속으로** 채우면(greedy refill) 이런 경계 버스트가 줄어든다.
+
+단, 리필 방식을 어떻게 고르느냐에 따라 다르다.
+
+| 리필 방식 | 동작 | 경계 버스트 |
+|---|---|---|
+| greedy | "1초에 10개"를 0.1초마다 1개씩 나눠 채운다 | 줄어든다 |
+| intervally | 1초가 지나면 10개를 **한꺼번에** 채운다 | 고정 창 카운터와 비슷하게 생긴다 |
 
 ## 설정
 
@@ -39,8 +46,10 @@ public class Bucket4jConfig {
 
     @Bean
     public Bucket bucket() {
-        Refill refill = Refill.intervally(refillTokens, Duration.ofSeconds(refillDuration));
-        Bandwidth limit = Bandwidth.classic(capacity, refill);
+        Bandwidth limit = Bandwidth.builder()                       // Bucket4j 8.10+ 빌더
+                .capacity(capacity)
+                .refillGreedy(refillTokens, Duration.ofSeconds(refillDuration))   // 연속 리필
+                .build();
         return Bucket.builder().addLimit(limit).build();
     }
 }
@@ -76,21 +85,27 @@ public class ApiController {
 
     @GetMapping("/data")
     public ResponseEntity<String> getData() {
-        if (bucket.tryConsume(1)) {
+        ConsumptionProbe probe = bucket.tryConsumeAndReturnRemaining(1);
+        if (probe.isConsumed()) {
             return ResponseEntity.ok("정상 요청");
         }
+        long waitSeconds = TimeUnit.NANOSECONDS.toSeconds(probe.getNanosToWaitForRefill()) + 1;
         return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(waitSeconds))   // 언제 다시 시도할지 알려 준다
                 .body("요청 한도를 초과했습니다. 잠시 후 다시 시도해주세요.");
     }
 }
 ```
+
+429에는 `Retry-After` 헤더를 같이 준다. 클라이언트가 바로 다시 두드리지 않고 그만큼 기다릴 수 있다.
 
 ## 놓치기 쉬운 지점: 이 버킷은 누구의 것인가
 
 위 예시처럼 `Bucket`을 싱글턴 빈으로 등록하면, **모든 클라이언트가 하나의 버킷을
 공유**한다 — 즉 전체 API에 대한 글로벌 rate limit이다. 실무에서 필요한 건 보통
 "클라이언트별", "API 키별", "IP별" 제한이다. 이걸 하려면 버킷을 클라이언트 식별자
-기준으로 캐시에 담아 관리해야 한다(예: `Map<String, Bucket>` 또는 Caffeine 캐시).
+기준으로 캐시에 담아 관리해야 한다. 이때 그냥 `Map<String, Bucket>`에 담으면 한 번 온 IP마다 버킷이 영원히
+남아 메모리가 계속 늘어난다. **일정 시간 안 쓰면 지워지는 캐시**(Caffeine `expireAfterAccess` 등)에 담는다.
 단일 빈 버킷을 그대로 쓰면 한 클라이언트가 한도를 다 쓰는 순간 다른 모든 사용자까지
 막혀버리는 문제가 생긴다 — 이건 설계 실수를 코드 리뷰에서 놓치기 쉬운 지점이다.
 
@@ -101,7 +116,8 @@ public class ApiController {
 각각 "초당 10개" 제한을 걸면 전체로는 초당 30개까지 통과한다. 이게 의도한 게 아니라면
 Redis 같은 공유 저장소에 버킷 상태를 두고 모든 인스턴스가 같은 카운터를 보게 해야
 한다. Bucket4j는 Redis 연동을 지원하므로, 분산 환경에서 정확한 전역 제한이 필요하면
-이쪽으로 넘어가야 한다.
+이쪽으로 넘어가야 한다. Redis에 직접 카운터를 두고 Lua로 원자적으로 세는 방법은
+[Redis Cluster 이해하기](/posts/redis-cluster-hash-slot-lua/)의 예시에 정리했다.
 
 ## 정리
 

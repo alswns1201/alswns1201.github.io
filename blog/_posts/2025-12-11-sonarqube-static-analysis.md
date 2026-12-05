@@ -4,8 +4,7 @@ date: 2025-12-11
 categories: [인프라]
 ---
 
-*(원제 "sonarqube". 원문은 로컬 설치 절차 메모였는데, 왜 이 도구를 코드 리뷰와
-별개로 두는지에 대한 맥락을 추가했습니다.)*
+SonarQube를 로컬에 띄워 Gradle 프로젝트를 분석해 보고, 코드 리뷰가 있는데도 정적 분석 서버를 따로 두는 이유를 정리한다.
 
 ## 설치와 연동
 
@@ -30,7 +29,7 @@ plugins {
 ```bash
 ./gradlew sonar "-Dsonar.projectKey=appBackend" \
   "-Dsonar.host.url=http://localhost:9000" \
-  "-Dsonar.login=<발급받은 토큰>"
+  "-Dsonar.token=<발급받은 토큰>"     # 예전 버전은 sonar.login
 ```
 
 ## 왜 코드 리뷰와 별개로 정적 분석 도구가 필요한가
@@ -40,7 +39,7 @@ IntelliJ에서 SonarLint 플러그인을 붙이면 코드를 작성하는 동안
 두는 이유는 다르다. **IDE 플러그인은 그 순간 그 파일만 본다.** SonarQube 서버는
 프로젝트 전체를 대상으로 하고, 시간에 따른 추이(코드 스멜이 늘고 있는지 줄고 있는지),
 팀 전체의 품질 게이트(quality gate) 통과 여부, PR 단위의 신규 이슈만 걸러보는 기능
-같은 걸 제공한다. 로컬 IDE에서는 "지금 이 파일이 괜찮은가"만 알 수 있지만, SonarQube는
+같은 걸 제공한다. (브랜치·PR 단위 분석은 Developer 에디션 이상 기능이다. Community 에디션은 기본 브랜치 하나만 분석한다.) 로컬 IDE에서는 "지금 이 파일이 괜찮은가"만 알 수 있지만, SonarQube는
 "이 프로젝트가 시간이 갈수록 건강해지고 있는가"라는 다른 질문에 답한다.
 
 ## 정적 분석이 잡아주는 것과 못 잡는 것

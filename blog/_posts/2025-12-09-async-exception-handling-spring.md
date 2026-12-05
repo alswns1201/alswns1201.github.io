@@ -5,7 +5,8 @@ categories: [Java/Spring]
 ---
 
 `@Async`로 비동기 작업을 돌리다 보면 한 번쯤 겪는다 — 분명 예외가 터졌는데
-`@ControllerAdvice`에도 안 잡히고, try-catch도 못 잡고, 로그에도 안 남는다. 이건 버그가
+`@ControllerAdvice`에도 안 잡히고, 호출한 쪽의 try-catch도 못 잡고, 알림도 오지 않는다.
+(`void` 메서드라면 Spring 기본 핸들러가 ERROR 로그 한 줄은 남기지만, 그걸로 끝이다.) 이건 버그가
 아니라 정상 동작이다. 이유를 알아야 제대로 된 예외 처리 전략을 세울 수 있다.
 
 ## 왜 비동기 예외는 기본 흐름에서 안 잡히는가
@@ -16,7 +17,7 @@ categories: [Java/Spring]
 - `@ControllerAdvice`로 예외가 전달되지 않는다 (그건 요청을 처리하던 스레드의 예외만 잡는다)
 - 호출부의 try-catch로도 안 잡힌다 (다른 스레드에서 던진 예외라서)
 - AOP 로깅 로직에도 안 걸릴 수 있다
-- 결과적으로 예외가 **조용히 삼켜진다**
+- 결과적으로 예외가 **호출한 쪽에서 보기엔 조용히 사라진다**
 
 그래서 비동기 메서드를 쓰기로 한 순간, 별도의 예외 처리 경로를 의도적으로 만들어둬야 한다.
 
@@ -67,8 +68,11 @@ public class AsyncConfig implements AsyncConfigurer {
 }
 ```
 
-`getAsyncUncaughtExceptionHandler()`를 등록하지 않으면 핸들러가 없는 것과 같다 —
-스프링 기본 구현체는 그냥 로그 한 줄 찍고 끝이라, 알림/모니터링 연계가 안 된다.
+`getAsyncUncaughtExceptionHandler()`를 등록하지 않으면 스프링 기본 구현체
+(`SimpleAsyncUncaughtExceptionHandler`)가 ERROR 로그 한 줄만 찍고 끝이라, 알림/모니터링 연계가 안 된다.
+
+> `AsyncConfigurer.getAsyncExecutor()`를 직접 구현하면 Spring Boot가 자동 구성하는 실행기(`spring.task.execution.*` 설정)
+> 대신 이 실행기가 쓰인다. 풀 크기를 설정 파일에서 바꿨는데 반영이 안 된다면 이걸 확인한다.
 
 ## try-catch로 잡으면 핸들러는 무력화된다
 
@@ -116,6 +120,6 @@ try-catch로 감싸면 에러가 코드 여기저기 흩어져서 오히려 추�
 ## 정리
 
 비동기 예외는 호출 스레드의 예외 처리 흐름과 완전히 단절되어 있다. `AsyncUncaughtExceptionHandler`로
-`void` 기반 예외의 도착지를 명시적으로 만들어주지 않으면, 예외는 로그에도 안 남고 그냥
-사라진다. 반대로 `CompletableFuture`를 쓴다고 안심할 게 아니라, 체인을 제대로 걸었는지를
+`void` 기반 예외의 도착지를 명시적으로 만들어주지 않으면, 예외는 기본 로그 한 줄 외에는
+아무도 모른 채 사라진다. 반대로 `CompletableFuture`를 쓴다고 안심할 게 아니라, 체인을 제대로 걸었는지를
 매번 확인해야 한다.

@@ -18,7 +18,7 @@ public class RequestLoggingFilter implements Filter {
     public void doFilter(ServletRequest request, ServletResponse response, FilterChain chain)
             throws IOException, ServletException {
         if (request instanceof HttpServletRequest httpRequest) {
-            String ip = request.getRemoteAddr();
+            String ip = request.getRemoteAddr();   // 프록시 뒤라면 설정 필요 (X-Forwarded-For 글 참고)
             String method = httpRequest.getMethod();
             String uri = httpRequest.getRequestURI();
             // 헤더/파라미터를 JSON으로 직렬화해 로깅
@@ -55,7 +55,7 @@ public class RequestLoggingAspect {
 요청 정보를 가져와야 하는데, 이건 어디까지나 "현재 스레드에 요청 컨텍스트가
 바인딩되어 있다"는 전제가 성립할 때만 동작한다.
 
-## 원문에 없던 함정: AOP만으로는 잡히지 않는 요청들
+## AOP만으로는 잡히지 않는 요청들
 
 여기가 중요한데, AOP 포인트컷을 `@RestController` 메서드로 잡으면 **컨트롤러
 메서드에 도달하지 못한 요청은 애초에 로그가 안 남는다.** 예를 들어:
@@ -68,6 +68,11 @@ public class RequestLoggingAspect {
 많다. AOP만 걸어두면 이 요청들이 로그에 아예 존재하지 않는다는 사각지대가 생긴다.
 반면 Filter는 서블릿 컨테이너 진입 지점에 있어서 이런 요청도 잡아낸다 — 이게
 "요청 단위 공통 로그라면 Filter가 정석"이라는 결론의 실질적인 근거다.
+
+단, **필터 순서**를 챙겨야 한다. `@Component`로 등록한 필터는 순서를 정하지 않으면 가장 뒤(`Ordered.LOWEST_PRECEDENCE`)에
+놓이고, Spring Security 필터(기본 순서 -100)보다 뒤가 된다. 보안 필터가 401로 응답하고 체인을 끊으면 **로깅 필터까지
+요청이 오지 않는다.** 인증 실패 요청까지 남기려면 `@Order(Ordered.HIGHEST_PRECEDENCE)`처럼 보안 필터보다 앞에 둔다.
+같은 요청에서 필터가 두 번 도는 경우까지 막으려면 [OncePerRequestFilter](/posts/once-per-request-filter/)로 만든다.
 
 ## 실무 팁: traceId와 MDC
 
@@ -108,3 +113,6 @@ public class TraceIdFilter implements Filter {
   통째로 JSON 직렬화하면 이런 값이 그대로 로그에 남을 수 있다.
 - 실무에서는 두 방식을 함께 쓰는 경우가 많다: Filter로 traceId를 발급해 MDC에
   넣고, AOP는 그 traceId가 이미 있다는 전제로 비즈니스 로직 단위 로그를 남긴다.
+
+AOP 쪽 구현은 [Spring AOP로 공통 로깅 구현하기](/posts/spring-aop-common-logging/)에,
+로드밸런서 뒤에서 클라이언트 IP를 바르게 읽는 법은 [X-Forwarded-For와 getRemoteAddr() 차이](/posts/x-forwarded-for-vs-remote-addr/)에 정리했다.

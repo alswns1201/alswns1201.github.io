@@ -20,9 +20,9 @@ AOP를 "마법처럼 코드 사이에 끼어드는 것"으로 이해하면 나�
   호출하면 프록시를 거치지 않으므로 AOP가 적용되지 않는다. Controller 안에서
   `@RestController` 클래스의 다른 public 메서드를 내부적으로 호출하는 구조를 짜면
   로그가 안 찍히는 원인이 대부분 이거다.
-- **인터페이스 유무에 따른 프록시 방식**: 대상 빈이 인터페이스를 구현하면 JDK 동적
-  프록시, 아니면 CGLIB(클래스 상속) 프록시를 쓴다. `final` 클래스/메서드는 CGLIB로
-  프록시를 만들 수 없어 AOP가 조용히 무시된다.
+- **프록시 방식과 `final`**: 순수 Spring은 인터페이스가 있으면 JDK 동적 프록시를 쓰지만, Spring Boot는 기본으로
+  **CGLIB(클래스 상속) 프록시**를 쓴다(`spring.aop.proxy-target-class=true`). 상속으로 만드는 프록시라서
+  `final` 메서드는 오버라이드가 안 돼 **AOP가 조용히 무시**되고, `final` 클래스는 프록시를 만들 수 없어 기동 시 오류가 난다.
 
 ## 용어 정리
 
@@ -106,8 +106,7 @@ public class MethodLoggingAspect {
 
         try {
             HttpServletRequest request = ((ServletRequestAttributes) RequestContextHolder.getRequestAttributes()).getRequest();
-            HttpServletResponse response = ((ServletRequestAttributes) RequestContextHolder.getRequestAttributes()).getResponse();
-            requestId = response.getHeader("X-B3-TraceId");
+            requestId = MDC.get("traceId");   // Micrometer Tracing(또는 직접 만든 필터)이 넣어 둔 값
             log.info("Req ID:[{}] URL:[{}] Params:[{}]",
                     requestId, request.getRequestURI(),
                     Arrays.stream(joinPoint.getArgs())
@@ -144,6 +143,9 @@ public class MethodLoggingAspect {
 `RequestContextHolder.getRequestAttributes()`가 `null`을 반환해 `NullPointerException`이
 날 수 있다 — 그래서 이 코드에서도 `try-catch`로 감싸고 실패해도 로깅 자체는 계속
 진행되도록 만들어 놨다.
+
+파라미터를 `String.valueOf`로 통째로 찍으면 비밀번호·카드번호 같은 값이 그대로 남는다. 민감한 인자가 있는
+메서드에는 이 어노테이션을 붙이지 않거나, 인자 타입별로 마스킹하는 로직을 거친다.
 
 ```java
 @MethodLogging(isLoggingValue = true)

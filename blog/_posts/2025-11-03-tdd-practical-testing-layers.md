@@ -55,7 +55,7 @@ class OrderControllerTest {
     @Autowired
     private MockMvc mockMvc;
 
-    @MockBean
+    @MockitoBean            // Spring Boot 3.4+ (이전 버전은 @MockBean)
     private OrderService orderService;
 
     @Test
@@ -73,7 +73,7 @@ class OrderControllerTest {
 
 `@WebMvcTest`는 전체 애플리케이션 컨텍스트를 띄우는 `@SpringBootTest`와 달리
 **Controller와 관련된 빈(필터, `@ControllerAdvice`, JSON 컨버터 등)만 로드**한다.
-Service는 `@MockBean`으로 대체되므로 실제 비즈니스 로직이나 DB는 전혀 개입하지
+Service는 `@MockitoBean`으로 대체되므로 실제 비즈니스 로직이나 DB는 전혀 개입하지
 않는다. 이게 중요한 이유는 속도만이 아니다 — Controller 테스트에서 실패가 나면
 "요청/응답 매핑 문제"라고 바로 좁혀서 판단할 수 있다는 게 진짜 이점이다. 전체
 컨텍스트를 띄우는 테스트에서 같은 실패가 나면 원인이 Service 로직인지 Controller

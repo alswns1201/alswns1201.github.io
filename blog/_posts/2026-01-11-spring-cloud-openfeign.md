@@ -49,7 +49,7 @@ ID) 같은 공통 헤더를 넣어야 한다면, 이걸 각 인터페이스 메�
 받게 만들면 호출부마다 실수로 빠뜨리기 쉽다.
 
 ```java
-@Configuration
+// @Configuration을 붙이지 않는다 — 아래 설명 참고
 public class FeignConfig {
 
     @Bean
@@ -75,6 +75,10 @@ public interface SecureApiClient {
 `RequestContextHolder`에서 현재 사용자의 토큰을 꺼내 헤더에 실어 보내는 식으로
 구현한다 — 이렇게 하면 개별 API 메서드는 인증에 대해 전혀 몰라도 되고, 헤더를
 빠뜨리는 실수 자체가 구조적으로 불가능해진다.
+
+여기서 흔한 함정이 하나 있다. `configuration = FeignConfig.class`로 넘기는 클래스에 `@Configuration`을 붙이고
+컴포넌트 스캔 범위에 두면, 그 안의 `RequestInterceptor`가 **모든 Feign 클라이언트에 적용**된다.
+외부 A사 토큰이 B사 API 호출에도 실려 나가는 사고가 난다. 클라이언트별 설정 클래스는 `@Configuration` 없이 두거나 스캔 범위 밖에 둔다.
 
 ## 예외 처리: 상태 코드별로 다른 예외를 던지게 만든다
 
@@ -104,13 +108,17 @@ public class FeignErrorDecoder implements ErrorDecoder {
 ## Timeout은 반드시 명시적으로
 
 ```yaml
-feign:
-  client:
-    config:
-      default:
-        connectTimeout: 3000
-        readTimeout: 5000
+spring:
+  cloud:
+    openfeign:
+      client:
+        config:
+          default:
+            connect-timeout: 3000
+            read-timeout: 5000
 ```
+
+(Spring Cloud 2022 이전 버전에서는 `feign.client.config.*` 키를 썼다.)
 
 타임아웃을 설정하지 않으면 기본값에 의존하게 되는데, 외부 API가 응답을 지연시키는
 상황에서 이 기본값이 얼마나 관대한지에 따라 우리 서비스의 스레드가 그만큼 오래
@@ -125,14 +133,25 @@ payment-api-client
 order-api-client
 ```
 
-API 도메인별로 Feign 인터페이스를 분리하는 이유는, 특정 외부 시스템의 스펙 변경이
-다른 외부 연동에 영향을 주지 않게 하기 위해서다. 그리고 원칙 하나: **Feign은 외부
-API/타 시스템 호출에만 쓰고, 내부 서비스 간 호출에는 쓰지 않는다.** 내부 MSA
-서비스 간 호출은 서비스 디스커버리(Eureka)와 로드밸런서가 개입하는 별도 경로로
-가져가는 게 맞다 — Feign을 내부 호출에도 무분별하게 쓰면, "이게 외부 연동인지
-내부 연동인지"를 코드만 보고 구분하기 어려워진다.
+API 도메인별로 Feign 인터페이스를 분리하는 이유는, 특정 시스템의 스펙 변경이
+다른 연동에 영향을 주지 않게 하기 위해서다. 인터셉터·타임아웃·에러 디코더도 시스템마다 다르게 줄 수 있다.
+
+Feign은 외부 API뿐 아니라 **내부 서비스 간 호출**에도 많이 쓴다. `url` 없이 `name`만 적으면
+서비스 디스커버리(Eureka)에서 인스턴스를 찾고 Spring Cloud LoadBalancer로 분산해 호출한다.
+
+```java
+@FeignClient(name = "order-service")   // url 없음 → 디스커버리 + 로드밸런싱
+public interface OrderServiceClient { ... }
+```
+
+다만 외부 연동과 내부 연동은 패키지(예: `client.external`, `client.internal`)나 이름으로 구분해 두면,
+타임아웃·재시도·인증 정책이 다른 두 종류를 코드에서 바로 알아볼 수 있다.
 
 ## Feign vs HttpInterface, 다시 정리
+
+Spring Cloud 팀은 OpenFeign을 **기능 추가 없이 유지보수만 하는 상태(feature complete)** 로 두고,
+새 프로젝트에는 Spring의 HTTP Interface를 권하고 있다. 이미 Feign을 쓰는 코드를 급하게 옮길 필요는 없지만,
+새로 시작한다면 이 점도 고려한다.
 
 RestTemplate과 비교하면 Feign이 가독성·테스트 용이성·유지보수 모든 면에서 낫다는
 건 자명하다. 진짜 선택은 Feign과 HttpInterface 사이에서 갈린다 — 이미 Spring

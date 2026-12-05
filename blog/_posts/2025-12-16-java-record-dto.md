@@ -65,14 +65,17 @@ public record CreateOrderRequest(String productId, int quantity) {
 }
 ```
 
-이렇게 하면 `new CreateOrderRequest(...)`가 생성되는 모든 경로에서 검증이
+Controller의 요청 바디로 받을 때는 compact constructor 대신 Bean Validation 어노테이션을 컴포넌트에 붙여도 된다.
+`public record CreateOrderRequest(@NotBlank String productId, @Positive int quantity) {}`에 `@Valid @RequestBody`를 쓰면
+Jackson이 record를 역직렬화한 뒤 검증이 돈다.
+
+compact constructor 방식은 `new CreateOrderRequest(...)`가 생성되는 모든 경로에서 검증이
 빠짐없이 실행된다 — 별도 setter가 없으므로 "검증을 거치지 않고 값을 바꾸는 우회로"
 자체가 존재하지 않는다.
 
 ## 왜 Entity나 Domain 객체에는 못 쓰는가
 
-원문이 "Entity나 Domain까지 침범하면 독이 된다"고만 짚고 넘어간 부분을 짚어보면,
-이건 스타일 문제가 아니라 **구조적으로 불가능한 조합**이다.
+"record를 Entity에 쓰면 안 된다"는 말은 스타일 문제가 아니라 **구조적으로 불가능한 조합**이라서다.
 
 - JPA는 지연 로딩(LAZY) 시 실제 엔티티 대신 프록시 객체를 반환한다. 이 프록시는
   런타임에 엔티티 클래스를 상속한 서브클래스를 생성하는 방식(CGLIB/ByteBuddy)으로
@@ -84,6 +87,10 @@ public record CreateOrderRequest(String productId, int quantity) {
 
 세 가지 모두 "record가 불변을 강제한다"는 바로 그 특성에서 나오는 제약이다 —
 DTO에서 장점이었던 바로 그 성질이 ORM 엔티티에서는 성립 자체를 막는다.
+
+반대로 **식별자 없이 값으로만 비교하는 값 객체**는 record와 잘 맞는다. Hibernate 6.2부터는 record를
+`@Embeddable`로 쓸 수 있어서, 엔티티 안의 `Money(amount, currency)`, `Address(...)` 같은 값 객체를 record로 둘 수 있다.
+JPQL이나 Spring Data 프로젝션의 조회 결과를 record DTO로 바로 받는 것도 된다.
 
 ## Lombok `@Value`와 비교하면
 

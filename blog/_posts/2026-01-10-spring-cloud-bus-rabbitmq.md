@@ -87,8 +87,20 @@ management:
 
 `POST http://localhost:8888/actuator/busrefresh` 한 번이면 RabbitMQ에 이벤트가
 발행되고, 모든 서비스가 수신해 `/actuator/refresh`를 자동 실행한다.
+(Config Server와 각 서비스 모두 `spring-cloud-starter-bus-amqp` 의존성이 있어야 버스에 붙는다.)
 
-## 원문에 없던 것: 이 브로드캐스트가 조용히 실패하는 경우
+### refresh해도 값이 안 바뀌는 빈이 있다
+
+refresh는 **모든 빈의 값을 다시 넣어 주지 않는다.** 바뀐 설정이 반영되는 건 두 경우뿐이다.
+
+- `@ConfigurationProperties`로 바인딩한 빈 — 다시 바인딩된다.
+- `@RefreshScope`가 붙은 빈 — 다음 사용 시점에 새로 만들어진다.
+
+일반 싱글턴 빈에 `@Value("${feature.enabled}")`로 넣은 값은 **처음 기동할 때 값 그대로** 남는다.
+"busrefresh는 성공했는데 동작이 안 바뀐다"의 대부분이 이 경우다. 바꿀 가능성이 있는 설정은
+`@ConfigurationProperties`로 모아 두는 편이 안전하다.
+
+## 이 브로드캐스트가 조용히 실패하는 경우
 
 여기서 짚어야 할 게 있다 — **브로드캐스트가 항상 성공한다는 보장은 없다.**
 이벤트가 발행되는 시점에 재배포 중이거나 일시적으로 죽어 있던 서비스 인스턴스는

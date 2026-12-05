@@ -93,6 +93,18 @@ public class HttpClientConfig {
 }
 ```
 
+동기 방식의 Spring MVC 프로젝트라면 WebFlux 의존성 없이 `RestClient`(Spring 6.1+)로 연결하는 편이 자연스럽다.
+
+```java
+@Bean
+ExternalUserClient externalUserClient(RestClient.Builder builder) {
+    RestClient restClient = builder.baseUrl("https://api.example.com").build();
+    return HttpServiceProxyFactory.builderFor(RestClientAdapter.create(restClient))
+            .build()
+            .createClient(ExternalUserClient.class);
+}
+```
+
 `HttpServiceProxyFactory`가 인터페이스를 분석해서 애노테이션 기반으로 HTTP 요청을
 구성하고 동적 프록시를 생성한다. 여기서 `webClient` 빌더에 타임아웃, 로깅 필터,
 공통 헤더 같은 걸 설정해두면 이 인터페이스를 쓰는 모든 API 호출에 일괄 적용된다 —
@@ -135,13 +147,15 @@ public class UserService {
 |---|---|---|
 | 제공 주체 | Netflix / Spring Cloud | Spring Core |
 | 설정 | 간단 | 약간의 설정 필요 |
-| 기반 | 동기 중심 | WebClient 기반 |
+| 기반 | 동기 중심 | RestClient(동기) 또는 WebClient(리액티브) 중 선택 |
 | 서킷 브레이커/로드밸런싱 | Spring Cloud 생태계와 통합 기본 제공 | 직접 구성 필요 |
 
 **판단 기준**: 이미 Spring Cloud(Eureka, 서킷 브레이커 등)로 MSA 인프라를 갖추고
 있고 서비스 디스커버리와 연동된 호출이 필요하다면 Feign이 여전히 자연스럽다.
 반면 특정 외부 SaaS API 하나를 호출하는 정도의, MSA 생태계와 무관한 단순 연동이라면
-별도 의존성 없이 Spring Core만으로 되는 HttpInterface 쪽이 더 가볍다. "Spring Boot 3
+별도 의존성 없이 Spring Core만으로 되는 HttpInterface 쪽이 더 가볍다.
+그리고 Spring Cloud 팀이 OpenFeign을 기능 동결(feature complete) 상태로 두고 HTTP Interface를 권하고 있어서,
+새 프로젝트라면 이 방향이 장기적으로 안전하다. 재시도·서킷 브레이커는 Resilience4j를 따로 붙이면 된다. "Spring Boot 3
 이상이면 무조건 HttpInterface"라고 단정하기보다, 이미 Spring Cloud 스택 위에서
 움직이는 프로젝트인지가 실질적인 갈림길이다.
 

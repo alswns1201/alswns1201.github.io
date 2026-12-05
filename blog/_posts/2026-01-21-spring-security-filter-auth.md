@@ -21,12 +21,12 @@ protected SecurityFilterChain configure(HttpSecurity http) throws Exception {
     http.csrf((csrf) -> csrf.disable())
         .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/h2-console/**").permitAll()
-                .requestMatchers("/**").access(
-                        new WebExpressionAuthorizationManager("hasIpAddress('127.0.0.1') or hasIpAddress('::1'))")
+                .anyRequest().access(
+                        new WebExpressionAuthorizationManager("hasIpAddress('127.0.0.1') or hasIpAddress('::1')")
                 )
-                .anyRequest().authenticated()
             )
-            .authenticationManager(authenticationManager)
+        .authenticationManager(authenticationManager)
+        .addFilter(new AuthenticationFilter(authenticationManager, userService, env))   // 아래 필터를 체인에 등록
         .httpBasic(Customizer.withDefaults())
         .headers((headers) -> headers
             .frameOptions((frameOptions) -> frameOptions.sameOrigin()));
@@ -115,8 +115,9 @@ JS로 접근 가능한 곳(localStorage, 커스텀 헤더로 재사용)에 두�
 **2. IP 기반 접근 제어는 프록시 뒤에서 무력화된다.** `hasIpAddress('127.0.0.1')`는 클라이언트가
 서버에 직접 붙는 환경에서만 의미가 있다. 앞단에 로드밸런서나 리버스 프록시(Nginx, ALB 등)가
 있으면 Spring이 보는 remote address는 프록시의 IP이지 실제 클라이언트 IP가 아니다.
-`X-Forwarded-For`를 신뢰하도록 별도 설정(`ForwardedHeaderFilter` 등)을 하지 않으면 이 규칙은
-있으나 마나 하거나, 반대로 헤더를 스푸핑하는 요청에 뚫릴 수 있다.
+그렇다고 `X-Forwarded-For`의 맨 앞 값을 믿으면 헤더를 위조한 요청에 그대로 뚫린다. 신뢰할 프록시를 정해
+오른쪽부터 읽는 설정(`server.forward-headers-strategy: native`)이 필요하다.
+자세한 내용은 [X-Forwarded-For와 getRemoteAddr() 차이](/posts/x-forwarded-for-vs-remote-addr/)에 정리했다.
 
 **3. HMAC 키 길이는 알고리즘이 요구하는 최소 엔트로피를 만족해야 한다.** `Keys.hmacShaKeyFor`는
 내부적으로 키 바이트 길이가 알고리즘(예: HS256은 256비트=32바이트) 최소 요구치에 못 미치면
@@ -125,9 +126,10 @@ JS로 접근 가능한 곳(localStorage, 커스텀 헤더로 재사용)에 두�
 전형적인 케이스다.
 
 **4. 인증 실패 흐름이 이 코드엔 없다.** `attemptAuthentication`에서 인증이 실패하면 Spring
-Security 기본 `AuthenticationFailureHandler`가 401을 내려주긴 하지만, 클라이언트가 구분 가능한
-에러 바디(아이디 없음/비번 틀림/잠긴 계정)를 원한다면 `unsuccessfulAuthentication`을 오버라이드해서
-직접 응답을 만들어야 한다. 안 하면 프론트는 "로그인 실패"라는 뭉뚱그려진 상태만 받는다.
+Security 기본 `AuthenticationFailureHandler`가 401을 내려준다. 응답 형식을 맞추려면 `unsuccessfulAuthentication`을
+오버라이드해서 직접 만든다. 이때 **"아이디 없음"과 "비밀번호 틀림"을 구분해 알려 주면 안 된다.** 응답 차이로
+가입된 이메일을 알아낼 수 있기 때문이다(계정 열거). 둘은 같은 문구 "아이디 또는 비밀번호가 올바르지 않습니다"로 묶고,
+잠긴 계정처럼 사용자가 행동을 바꿔야 하는 경우만 따로 안내한다. 실패 횟수 제한도 이 지점에 붙인다.
 
 이 패턴 자체는 낡지 않았다 — 다만 필터를 직접 짠다는 건 Spring이 기본으로 챙겨주는 예외
 처리, 헤더 전달 관례, 프록시 인지를 전부 직접 챙겨야 한다는 뜻이기도 하다. "직접 구현"의

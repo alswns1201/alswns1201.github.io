@@ -60,12 +60,21 @@ private ExchangeFilterFunction logRequest() {
 
 ```java
 private ExchangeFilterFunction logResponse() {
-    return ExchangeFilterFunction.ofResponseProcessor(response -> {
-        log.info("[External-Response] status={}", response.statusCode());
-        return Mono.just(response);
-    });
+    return (request, next) -> {
+        long start = System.nanoTime();
+        return next.exchange(request)
+                .doOnNext(response -> log.info("[External-Response] method={} url={} status={} elapsedMs={}",
+                        request.method(), request.url().getPath(), response.statusCode().value(),
+                        (System.nanoTime() - start) / 1_000_000))
+                .doOnError(e -> log.error("[External-Error] method={} url={} elapsedMs={} error={}",
+                        request.method(), request.url().getPath(),
+                        (System.nanoTime() - start) / 1_000_000, e.getClass().getSimpleName()));
+    };
 }
 ```
+
+응답 로그에는 **어느 요청의 응답인지(메서드·경로)와 걸린 시간**이 같이 있어야 한다. 상태 코드만 찍으면 동시에 여러 호출이
+나갈 때 어떤 호출이 느렸는지 알 수 없다. 경로는 `getPath()`만 남겨 쿼리 스트링에 실린 토큰·개인정보가 로그에 남지 않게 한다.
 
 ## 재시도 로그는 반드시 별도로
 
@@ -107,6 +116,14 @@ WebFlux 환경에서 MDC를 그대로 쓰면 traceId가 로그에서 간헐적�
 체인을 타고 전파되는 값 저장소)에 traceId를 담고, Micrometer Context Propagation
 같은 라이브러리로 MDC와 Reactor Context를 동기화해줘야 한다 — 리액티브 스택에서
 로그 추적을 도입할 때 가장 먼저 검증해봐야 할 지점이다.
+
+Spring Boot 3.2 이상이면 설정 한 줄로 자동 전파를 켤 수 있다(`micrometer-tracing`이 있으면 traceId가 MDC에 들어간다).
+
+```yaml
+spring:
+  reactor:
+    context-propagation: auto
+```
 
 ## 로그 레벨 전략
 

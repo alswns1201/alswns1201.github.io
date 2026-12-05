@@ -91,30 +91,58 @@ public class JwtAccessDeniedHandler implements AccessDeniedHandler {
 ## SecurityConfig에서 연결
 
 ```java
-http
-    .exceptionHandling()
-    .authenticationEntryPoint(jwtAuthenticationEntryPointHandler)
-    .accessDeniedHandler(jwtAccessDeniedHandler);
+http.exceptionHandling(ex -> ex
+        .authenticationEntryPoint(jwtAuthenticationEntryPointHandler)
+        .accessDeniedHandler(jwtAccessDeniedHandler));
 ```
 
 이렇게 설정해두면 인증 실패는 EntryPoint로, 인가 실패는 AccessDeniedHandler로
 자동 분기된다 — 단, 이 자동 분기가 성립하려면 한 가지 전제가 있다.
 
-## 왜 JWT 필터 안에서 예외를 직접 잡으면 안 되는가
+## JWT 필터에서 던진 예외는 EntryPoint까지 가지 않는다
 
-JWT를 파싱하고 검증하는 커스텀 필터는 `AuthenticationEntryPoint`보다 앞단에서
-동작한다. 여기서 흔히 하는 실수가, 필터 안에서 만료/위조 예외를 `try-catch`로
-직접 잡아서 즉시 `response.sendError(401)` 같은 걸 호출해버리는 것이다. 이렇게
-하면 동작은 하지만, `JwtAuthenticationEntryPoint`가 아예 호출되지 않는 우회
-경로가 생긴다 — 응답 형식이 EntryPoint가 만드는 JSON과 달라지고, 세부 원인 구분
-로직(만료/위조 분기)을 필터 안에도 중복으로 짜야 한다.
+EntryPoint와 AccessDeniedHandler를 부르는 건 `ExceptionTranslationFilter`다. 이 필터는 **자기보다 뒤에 있는 필터**에서
+올라온 `AuthenticationException`·`AccessDeniedException`만 잡는다. 그런데 JWT 필터는 보통
+`addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)`로 **그보다 앞에** 넣는다.
 
-올바른 방식은 필터 안에서 `ExpiredTokenException`, `InvalidTokenException` 같은
-`AuthenticationException`의 서브타입을 **그대로 던지고 잡지 않는 것**이다. Spring
-Security의 필터 체인이 이 예외를 가로채서 `AuthenticationEntryPoint.commence()`를
-호출하도록 위임하면, 응답 형식과 상태 코드 처리가 한 곳(`EntryPointHandler`)으로
-모인다. "예외를 어디서 잡을 것인가"를 필터가 아니라 EntryPoint로 일원화하는 게
-핵심이다.
+```
+... → JwtAuthenticationFilter → ... → ExceptionTranslationFilter → AuthorizationFilter
+         ↑ 여기서 던진 예외는                ↑ 여기는 이 뒤의 예외만 잡는다
+```
+
+그래서 JWT 필터 안에서 `throw new ExpiredTokenException()`을 하면 EntryPoint가 아니라 서블릿 컨테이너까지 올라가
+**500이나 기본 에러 페이지**가 된다. 흔한 오해다. 방법은 두 가지다.
+
+**방법 1 — 던지지 않고 인증만 비워 둔다 (권장)**
+
+```java
+try {
+    Authentication auth = jwtProvider.authenticate(token);
+    SecurityContextHolder.getContext().setAuthentication(auth);
+} catch (JwtException e) {
+    SecurityContextHolder.clearContext();
+    request.setAttribute("authError", e instanceof ExpiredJwtException ? "TOKEN_EXPIRED" : "INVALID_TOKEN");
+}
+chain.doFilter(request, response);   // 그대로 진행
+```
+
+인증이 없는 채로 뒤의 `AuthorizationFilter`가 권한을 검사하면 접근이 거부되고, 익명 사용자이므로
+`ExceptionTranslationFilter`가 **EntryPoint를 호출해 401**을 만든다. EntryPoint는 요청 속성(`authError`)을 보고
+"만료"·"잘못된 토큰"을 메시지로 구분한다. `permitAll()` 경로는 토큰이 깨져 있어도 그냥 통과한다는 점도 자연스럽다.
+
+**방법 2 — 필터에서 EntryPoint를 직접 호출한다**
+
+```java
+} catch (JwtException e) {
+    entryPoint.commence(request, response, new InvalidTokenException(e.getMessage()));
+    return;   // 체인을 진행하지 않는다
+}
+```
+
+응답 형식은 EntryPoint 한 곳에서 만들어지지만, `permitAll()` 경로에서도 깨진 토큰이 오면 401이 나간다.
+
+어느 쪽이든 핵심은 같다. **필터 안에서 `response.sendError(401)`이나 직접 JSON을 쓰지 않고**, 응답 형식과 상태 코드
+결정을 EntryPoint 한 곳에 모은다. 그래야 필터와 EntryPoint에 같은 분기가 중복되지 않는다.
 
 ## 실무에서 자주 터지는 실수
 
@@ -130,8 +158,8 @@ Security의 필터 체인이 이 예외를 가로채서 `AuthenticationEntryPoin
 
 - 401은 `AuthenticationException` 계열 → `AuthenticationEntryPoint` → 무조건 401.
 - 403은 `AccessDeniedException` → `AccessDeniedHandler` → 무조건 403.
-- JWT 필터 안에서는 예외를 잡지 않고 그대로 던져서, 상태 코드 결정을 Security의
-  표준 예외 처리 경로(EntryPoint/AccessDeniedHandler)에 맡긴다.
+- JWT 필터는 `ExceptionTranslationFilter`보다 앞이라, 거기서 던진 예외는 EntryPoint로 가지 않는다.
+  필터에서는 인증을 비워 두고 진행하거나(권장) EntryPoint를 직접 호출해, 상태 코드 결정을 한 곳에 모은다.
 
 이 원칙이 지켜지면 클라이언트는 상태 코드만으로 분기할 수 있고, 서버는 로그만으로
 원인을 추적할 수 있다 — 둘 중 하나라도 흔들리면 그 대가는 디버깅 시간으로 돌아온다.

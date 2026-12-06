@@ -1,93 +1,51 @@
 ---
-title: "React 자식 컴포넌트 제어: forwardRef와 useImperativeHandle"
+title: "부모가 자식 컴포넌트를 명령으로 제어해야 할 때 — forwardRef와 useImperativeHandle"
 date: 2025-05-29
 categories: [프론트엔드]
 ---
+{% raw %}
 
-React의 기본 원칙은 단방향 데이터 흐름이다 — 부모가 props로 자식에게 값을 내려주고,
-자식은 그걸 받아 렌더링만 한다. 부모가 자식의 내부 메서드를 직접 호출한다는 발상 자체가
-이 원칙에 어긋난다. 그런데도 `forwardRef`와 `useImperativeHandle`이 존재하는 이유는,
-현실에는 선언적으로 표현하기 애매한 상황이 실제로 있기 때문이다 — 토스트 팝업을 열고
-닫거나, 특정 input에 포커스를 주거나, 비디오를 재생/정지시키는 것처럼 "명령형" 동작이
-자연스러운 경우.
+> 이 글이 답하는 질문: 단방향 데이터 흐름이 원칙인 React에서 부모가 자식의 "열어라/닫아라"를 호출해야 할 때 무엇을 쓰고, 언제는 쓰면 안 되나?
 
-## 왜 굳이 forwardRef가 필요한가
+## 핵심 개념: ref로 넘기되, 노출할 것만 고른다
 
-함수형 컴포넌트는 기본적으로 `ref`를 prop처럼 받지 못한다. `ref`는 React 내부에서
-특별하게 처리되는 예약어라서, 그냥 `props.ref`로 접근할 수 없다. `forwardRef`는
-부모가 넘긴 `ref`를 컴포넌트 함수의 두 번째 인자로 받을 수 있게 열어주는 어댑터다.
+토스트 열기·닫기, input 포커스, 비디오 재생처럼 **명령형**이 자연스러운 동작이 있다.
+
+| 도구 | 하는 일 |
+|---|---|
+| `forwardRef` | 함수형 컴포넌트가 부모의 `ref`를 두 번째 인자로 받게 해 준다(`ref`는 일반 prop이 아니므로) |
+| `useImperativeHandle` | 부모의 `ref.current`에 **DOM 대신 내가 정한 객체**를 넣는다 |
 
 ```jsx
-function BottomToast(props, propRef) { // propRef가 forwardRef를 통해 전달됨
-  const toastPopupRef = useRef(null);
-  const overlayRef = useRef(null);
+function BottomToast(props, ref) {
+  const [open, setOpen] = useState(false);
   const [texts, setTexts] = useState([]);
+  const openToast = useCallback((list) => { setTexts([].concat(list)); setOpen(true); }, []);
+  const closeToast = useCallback(() => setOpen(false), []);
 
-  const openToastPopup = useCallback((textList) => {
-    setTexts(Array.isArray(textList) ? textList : [textList]);
-    toastPopupRef.current.style.display = 'block';
-    overlayRef.current.style.display = 'block';
-  }, []);
-
-  const closeToastPopup = useCallback(() => {
-    toastPopupRef.current.style.display = 'none';
-    overlayRef.current.style.display = 'none';
-  }, []);
-
-  useImperativeHandle(propRef, () => ({
-    openToastPopup,
-    closeToastPopup,
-  }), [openToastPopup, closeToastPopup]);
-
-  return (
-    <>
-      <div ref={overlayRef} />
-      <div ref={toastPopupRef}>
-        {texts.map((text, i) => <p key={i}>{text}</p>)}
-      </div>
-    </>
-  );
+  useImperativeHandle(ref, () => ({ openToast, closeToast }), [openToast, closeToast]);
+  return <div style={{ display: open ? 'block' : 'none' }}>{texts.map((t, i) => <p key={i}>{t}</p>)}</div>;
 }
-
 export default forwardRef(BottomToast);
 ```
 
-## useImperativeHandle: 노출 범위를 직접 통제한다
+`forwardRef`만 쓰면 부모가 자식의 DOM에 직접 손댈 수 있어 캡슐화가 없다. `useImperativeHandle`은 클래스의 `public` 메서드처럼 **노출할 인터페이스만** 열고 나머지는 숨긴다.
 
-`forwardRef`만 쓰면 부모는 자식의 최상위 DOM 노드에 직접 접근하게 된다 — 이건
-캡슐화가 전혀 없는 상태다. `useImperativeHandle`은 여기에 경계를 하나 세운다:
-부모에게 실제로 노출할 인터페이스를 직접 정의하는 것이다. 위 예시에서 부모가 받는
-`ref.current`는 실제 DOM이 아니라 `{ openToastPopup, closeToastPopup }` 객체다.
-부모는 이 두 메서드 외에는 `toastPopupRef`나 `overlayRef` 같은 내부 상태에 전혀
-접근할 수 없다 — 클래스의 `public` 메서드와 `private` 필드를 나누는 것과 같은 역할을
-ref 레벨에서 하는 셈이다.
+## 왜 이렇게 써야 하나
 
-## useCallback이 여기서 왜 필수인가
+**핸들을 안정시킨다.** 의존성 배열이 없으면 매 렌더마다 핸들 객체가 새로 만들어져, 부모가 이를 의존성으로 쓰는 이펙트가 매번 다시 돈다. 노출할 함수를 `useCallback`으로 고정하고 그 함수들을 의존성에 넣는다. 여기서 `useCallback`은 노출 API의 참조를 고정하는 장치다.
 
-`useImperativeHandle`은 세 번째 인자(의존성 배열)를 주지 않으면 **매 렌더마다 핸들 객체를 새로 만든다.**
-부모의 `ref.current`가 렌더마다 다른 객체가 되는 셈이라, 부모가 이 핸들을 의존성으로 쓰는 이펙트가 있다면 매번 다시 돈다.
-핸들을 안정시키려면 노출할 함수를 `useCallback`으로 고정하고, 그 함수들을 의존성 배열에 넣는다(위 코드).
-즉 이 패턴에서 `useCallback`은 "노출되는 API의 참조를 안정시키는 장치"다.
+**결과는 자식의 state로.** DOM의 `style.display`를 직접 바꾸기보다 열림 여부를 state로 두고 렌더링에서 표현한다. 핸들은 명령만 받는다.
 
-참고로 예시는 `style.display`를 DOM에서 직접 바꾸는데, 열림 여부를 `useState`로 두고 렌더링에서
-`display`를 정하는 편이 React다운 방식이다. 핸들은 "열어라/닫아라"라는 명령만 받고, 그 결과는 자식의 state로 표현한다.
+**쓸지 말지의 기준.** 부모는 **"언제"만 정하고, "무엇을 어떻게 그릴지"는 자식이 계속 소유하는가.** 토스트·모달·포커스처럼 자식이 자기 타이밍을 관리하면 맞다. 부모가 자식의 **데이터**(보여 줄 목록)를 바꾸려는 거라면 props로 풀어야 한다. ref로 우회하면 선언적 상태 추적과 테스트가 어려워진다.
 
-## 언제 써야 하고, 언제 쓰면 안 되는가
+**React 19부터는** 함수형 컴포넌트가 `ref`를 prop으로 바로 받아 `forwardRef`가 필수는 아니다. 그래도 `useImperativeHandle`로 노출 범위를 좁히는 원칙은 그대로다.
 
-이 패턴은 강력한 만큼 남용하기도 쉽다. 판단 기준은 하나다 — **부모가 자식의 "언제
-실행할지"만 결정하고, "무엇을 어떻게 렌더링할지"는 자식이 계속 소유하는가**. 토스트
-팝업, 모달, 포커스 제어처럼 자식이 자기 내부 애니메이션/타이밍을 스스로 관리해야 하는
-경우가 여기 해당한다.
+## 요약
 
-반대로 부모가 자식의 *데이터*를 제어하고 싶은 거라면 (예: 자식이 보여줄 목록을
-바꾸고 싶다) 이건 imperative handle이 아니라 그냥 props로 풀어야 하는 문제다.
-"props로 표현하기 귀찮으니 ref로 우회한다"는 선택은 나중에 그 컴포넌트를 테스트하거나
-서버사이드 렌더링할 때 반드시 대가를 치른다 — imperative API는 스냅샷 테스트나
-선언적 상태 추적이 안 되기 때문이다.
+- 명령형 동작이 자연스러울 때 `forwardRef`로 ref를 받고 `useImperativeHandle`로 노출할 메서드만 연다.
+- 핸들 함수는 `useCallback`으로 고정하고, 결과는 자식 state로 표현한다.
+- 부모가 데이터를 바꾸려는 거라면 ref가 아니라 props다.
 
-## 참고: React 19 이후
-
-React 19부터는 함수형 컴포넌트가 `ref`를 일반 prop처럼 직접 받을 수 있게 되어
-`forwardRef`로 감싸는 절차 자체가 필수는 아니게 됐다. 다만 `useImperativeHandle`로
-노출 범위를 좁히는 패턴 자체는 그대로 유효하다 — 바뀐 건 ref를 "전달받는 방법"이지,
-"무엇을 노출할지 스스로 통제해야 한다"는 원칙이 아니다.
+관련 글: [React 상태는 어디에 둘까](/posts/react-state-management/) · [React useEffect](/posts/react-useeffect-deep-dive/)
+{% endraw %}

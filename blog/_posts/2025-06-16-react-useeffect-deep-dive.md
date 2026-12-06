@@ -148,7 +148,7 @@ useEffect(() => {
 }, [searchParams, router]);
 ```
 
-(가입 폼 값을 `localStorage`에 잠깐 두는 방식의 위험은 [localStorage와 sessionStorage](/posts/localstorage-vs-sessionstorage/)에 정리했다.)
+(가입 폼 값을 `localStorage`에 잠깐 두는 방식의 위험은 [localStorage와 sessionStorage](/posts/browser-token-storage/)에 정리했다.)
 
 ## 결론
 

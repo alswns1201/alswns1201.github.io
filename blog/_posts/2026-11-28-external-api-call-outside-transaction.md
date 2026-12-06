@@ -135,7 +135,7 @@ public void approve(Long orderId) {
 ```
 
 여기서 흔한 함정은 **같은 클래스 안의 `@Transactional` 메서드를 호출하는 것**이다. 프록시를 거치지 않아서 트랜잭션이 적용되지 않는다.
-반드시 다른 빈으로 분리하거나 방법 1을 쓴다. 원리는 [private 메서드에 @Transactional을 걸면 안 되는 이유](/posts/transactional-private-method/)와 같다.
+반드시 다른 빈으로 분리하거나 방법 1을 쓴다. 원리는 [private 메서드에 @Transactional을 걸면 안 되는 이유](/posts/spring-proxy-aop/)와 같다.
 
 ### 방법 3: 커밋 뒤에 하면 되는 일은 이벤트로
 

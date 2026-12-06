@@ -69,7 +69,7 @@ SecurityFilterChain embedChain(HttpSecurity http,
 }
 ```
 
-나머지 경로는 기본 체인이 그대로 `DENY`를 붙인다. 필터 체인을 경로별로 나누는 원리는 [Spring Security FilterChainProxy 글](/posts/spring-security-filterchainproxy/)에 있다.
+나머지 경로는 기본 체인이 그대로 `DENY`를 붙인다. 필터 체인을 경로별로 나누는 원리는 [Spring Security FilterChainProxy 글](/posts/spring-security-filter-chain/)에 있다.
 
 ## 2. 상태를 어떻게 유지하나 — iframe 안의 쿠키
 

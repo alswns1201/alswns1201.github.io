@@ -182,7 +182,7 @@ server:
 3. 브라우저마다 지원 수준이 다르고, 오래된 브라우저는 SameSite를 무시한다.
 
 그래서 쿠키로 인증하는 서비스라면 SameSite는 **1차 방어선**으로 두고, 상태를 바꾸는 요청에는 CSRF 토큰이나 `Origin` 헤더 검증을 같이 둔다.
-반대로 `Authorization: Bearer` 헤더로 인증하면 브라우저가 자동으로 붙여 주는 값이 없으니 CSRF 걱정은 줄어든다(대신 토큰 저장 위치가 XSS 문제로 바뀐다. [localStorage vs sessionStorage](/posts/localstorage-vs-sessionstorage/) 참고).
+반대로 `Authorization: Bearer` 헤더로 인증하면 브라우저가 자동으로 붙여 주는 값이 없으니 CSRF 걱정은 줄어든다(대신 토큰 저장 위치가 XSS 문제로 바뀐다. [localStorage vs sessionStorage](/posts/browser-token-storage/) 참고).
 
 ## 둘을 같이 놓고 보면
 
@@ -202,7 +202,7 @@ server:
 
 반대로 `my-front.vercel.app` + `my-api.example.com`처럼 **site가 다르면** 쿠키가 third-party 쿠키가 된다.
 `SameSite=None; Secure`가 필요하고, Safari·Firefox처럼 third-party 쿠키를 기본으로 막는 브라우저에서는 그래도 안 실릴 수 있다.
-이럴 때는 프론트 서버가 API를 대신 호출하는 BFF 구조나 같은 도메인 아래 프록시를 두는 쪽을 검토한다. ([BFF 구조와 인증](/posts/bff-architecture-and-auth/) 참고)
+이럴 때는 프론트 서버가 API를 대신 호출하는 BFF 구조나 같은 도메인 아래 프록시를 두는 쪽을 검토한다. ([BFF 구조와 인증](/posts/browser-token-storage/) 참고)
 
 ## 정리
 

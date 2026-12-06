@@ -104,7 +104,7 @@ public class ArticleLikeFacade {
 ```
 
 재시도는 **트랜잭션 바깥, 다른 빈에서** 감싸야 한다. 같은 클래스 안에서 `likeOptimisticLock()`을 부르면
-`@Transactional`이 적용되지 않고([private 메서드와 self-invocation](/posts/transactional-private-method/)),
+`@Transactional`이 적용되지 않고([private 메서드와 self-invocation](/posts/spring-proxy-aop/)),
 재시도를 트랜잭션 안쪽에 두면 이미 실패한 트랜잭션 안에서 같은(옛) 버전을 다시 읽게 된다.
 충돌 후 다시 시도할 때는 **새 트랜잭션에서 최신 버전을 다시 읽어야** 의미가 있다.
 

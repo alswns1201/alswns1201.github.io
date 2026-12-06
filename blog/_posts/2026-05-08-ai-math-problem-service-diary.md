@@ -1,144 +1,52 @@
 ---
-title: "기출문제 변형 서비스로 LLM·RAG 직접 붙여 보기 — Kafka, 벡터 DB, Claude API"
+title: "기출문제 변형 서비스로 LLM·RAG를 붙여 보며 배운 것 — 비동기 파이프라인, 비용 추정, 임베딩 선택"
 date: 2026-05-08
 categories: [LLM]
 redirect_from:
   - /posts/llm-extension-and-service/
 ---
+{% raw %}
 
-RAG와 LLM을 실제로 손에 익히려고 사이드 프로젝트를 하나 시작했다. 주제는 수학
-기출문제 — PDF로 된 기출문제를 넣으면 벡터로 인덱싱해서 분석하고, 그 문제를
-변형한 유사 문제를 만들어주는 서비스다. 문제를 관리자가 직접 PDF로 올리는
-구조로 잡은 이유도 있다 — LLM이 문제를 스스로 창작하게 하면 법적/정책적으로
-애매해지지만, 선생님이나 관리자가 만든 문제를 PDF로 올리는 형태면 그 문제가
-없다.
+> 이 글이 답하는 질문: PDF 기출문제를 넣으면 분석하고 변형 문제를 만드는 서비스를 직접 만들 때, 파이프라인은 어떻게 나누고 비용·임베딩·그래프 같은 문제는 어떻게 판단했나?
 
-## 아키텍처
+## 핵심 개념: 오래 걸리는 단계는 요청에서 떼어 이벤트로 잇는다
 
 ```
-BackEnd   - Spring Boot 3.x
-MQ        - Apache Kafka (KRaft 모드, Zookeeper 없이)
-Main DB   - MariaDB
-Vector DB - Chroma
-LLM       - Claude API (claude-haiku-4-5)
-Front     - React
-인프라     - Docker Compose
+PDF/이미지 업로드 ─[pdf-uploaded]─▶ 페이지 이미지화 → Vision OCR(LaTeX) → 문제 단위 저장 → 임베딩 → Chroma
+변형 요청 ─▶ 원본 + 유사 문제(RAG) → Claude로 변형 생성 ─[problem-generated]─▶ 저장·알림
+학생 제출 ─[student-answered]─▶ 채점·피드백 → 오답 패턴 축적
 ```
 
-핵심 파이프라인은 네 단계다.
+| 구성 | 선택 | 이유 |
+|---|---|---|
+| 비동기 | Kafka(KRaft), 단계별 토픽 3개 | 파싱·생성·채점이 오래 걸려도 앞 단계가 막히지 않게 |
+| 저장 | MariaDB(문제·메타데이터) + Chroma(벡터) | 단원·난이도·연도를 메타데이터로 둬 "미적분 3점만" 같은 필터 |
+| LLM | Claude API | Vision OCR과 변형 생성 |
+| 임베딩 | 다국어 MiniLM을 별도 FastAPI 서버로 | 로컬 모델이라 API 비용 없음 |
 
-1. **PDF 처리**: pymupdf로 텍스트/수식을 추출하고 문제 단위로 청킹한다. 수학
-   기출은 수식이 이미지로 박혀 있는 경우가 많아서, LaTeX로 변환할지 이미지
-   그대로 LLM에 넘길지가 첫 번째 갈림길이었다.
-2. **RAG**: 문제를 임베딩해서 Chroma(로컬)/Pinecone(배포용)에 저장한다.
-   단원·난이도·연도를 메타데이터로 같이 저장해두면 "미적분 3점짜리만" 같은
-   필터링이 가능해진다.
-3. **변형 문제 생성**: 원본 문제 + 유사 문제들을 컨텍스트로 Claude에 넘기고
-   "숫자만 바꾸지 말고 풀이 구조를 바꿔라"고 지시한다.
-4. **학습 데이터 축적**: 정답률·소요 시간·오답 패턴을 쌓아서 "이 학생은
-   삼각함수 치환이 약하다" 같은 분석과 맞춤 추천으로 이어간다.
+문제를 LLM이 스스로 창작하게 하지 않고 관리자가 PDF로 올리는 구조로 잡은 건, 창작 문제의 법적·정책적 모호함을 피하려는 판단이었다.
 
-PDF 파싱, 변형 문제 생성, 채점처럼 시간이 걸리는 작업들은 요청-응답으로 묶지
-않고 Kafka로 비동기 처리하기로 했다. 토픽은 세 개로 나눴다 — `pdf-uploaded`
-(PDF 업로드 → 파싱+임베딩), `problem-generated`(변형 문제 생성 완료 → 알림/저장),
-`student-answered`(학생 제출 → 채점+피드백). 각 단계가 오래 걸려도 앞 단계가
-막히지 않게 하려는 목적이다.
+## 왜 이렇게 판단했나
 
-## 1주차 — 인프라 구성
+**비용은 돌리기 전에 단계별로 어림한다.** 수능 수학 1회분(약 30문제, 15페이지) 기준으로 OCR이 페이지당 약 4천 토큰(이미지 입력 + 프롬프트 + LaTeX 출력), 변형 생성이 문제당 약 2천 토큰이라 합쳐 13만 토큰 안팎이다. Sonnet급 단가로 잡으면 1회분에 1달러 안팎이고, 그래프가 많은 페이지는 출력이 2배까지, 재시도까지 더하면 10~20%를 더 잡는다. 결국 정확한 값은 **1페이지씩 먼저 돌려 `response.usage`를 로그로 확인**하는 게 가장 현실적이었다. 페이지를 그레이스케일로 바꿔 이미지 토큰도 줄였다.
 
-CLAUDE.md에 넣을 기술 스택/인프라를 먼저 정리하고, Docker Compose로 MariaDB(3306),
-Kafka(9092), Chroma(8000)를 띄웠다. Kafka는 Zookeeper 없이 KRaft 모드로 구성했다.
+**임베딩 모델이 이해 못 하는 건 넣지 않는다.** 처음엔 태그·유형·문제 본문을 모두 임베딩했는데, 일반 자연어 모델은 수식 섞인 본문의 의미를 못 잡았다. 본문을 빼고 **태그·유형만** 임베딩하자 유사 문제 검색이 눈에 띄게 정확해졌다. RAG 품질은 생성보다 검색이 정한다는 걸 직접 확인한 지점이다([RAG 글](/posts/rag-guide/)).
 
-## 2주차 — 파이프라인 뼈대와 비용 추정
+**LLM에게 그리게 하지 말고 식을 뽑게 한다.** 그래프·도형을 Claude가 SVG로 직접 그리게 하면 자주 틀렸다. Claude는 함수식(`y = x²-2x+1`)만 추출하고 렌더링은 프론트의 JSXGraph가 맡도록 바꿨다. 대신 프롬프트에 수식 설명을 더 자세히 요구해야 하는 트레이드오프가 있다.
 
-개발 순서를 체크리스트로 잡았다.
+**외부 API 버전 변화는 에러 메시지부터 읽는다.** 최신 Chroma는 v1 API가 없어져 `The v1 API is deprecated`를 돌려줬고, v2는 컬렉션 경로에 `tenant`/`database`를 기본값이라도 넣어야 했다(`/api/v2/tenants/{t}/databases/{d}/collections`).
 
-```
-1. docker-compose.yml (MariaDB + Kafka + Chroma)
-2. Spring Boot 프로젝트 세팅 (Kafka Producer/Consumer 기본 구조)
-3. PDF 업로드 → 이미지 변환 → Claude Vision OCR 파이프라인
-4. Chroma 벡터 저장 + 유사 문제 검색
-5. 변형 문제 생성 (Claude API)
-6. 학생 답변 제출 → 채점/피드백 비동기 처리
-7. React UI (관리자 / 학생 페이지)
-```
+**입력 경로를 일찍 일반화한다.** PDF만이 아니라 캡처 이미지로도 문제를 넣을 수 있게 `FileType(PDF, IMAGE)`로 추출기를 분기해, 이후 단계는 "페이지 이미지 목록"만 받게 했다.
 
-3번까지 진행하면서, PDF만이 아니라 학생/강사가 캡처한 이미지로도 문제를 넣을
-수 있어야겠다 싶어서 파일 타입을 분기했다.
+## 지금까지의 결과
 
-```java
-public enum FileType {
-    PDF, IMAGE
-}
+Docker Compose로 MariaDB·Kafka·Chroma를 띄우고, `pdf-uploaded` 토픽으로 업로드 → 이미지 변환 → OCR → 유형별 저장 → 임베딩까지 연결했다. 3페이지 10문제로 먼저 검증한 뒤 범위를 넓히는 방식으로 진행 중이다. 작업 규칙은 [Claude Code 하네스](/posts/claude-code-practice/)로 관리했다.
 
-List<String> pages = event.getFileType() == FileType.PDF
-        ? pdfPageExtractor.extractBase64Pages(event.getStoredPath())
-        : imageFileExtractor.extractBase64Images(event.getStoredPath());
-```
+## 요약
 
-본격적으로 돌리기 전에 비용부터 가늠해봤다. 수능 수학 1회분(약 30문제, 15페이지)
-기준으로 단계별 토큰을 계산하면:
+- 오래 걸리는 단계(파싱·생성·채점)는 단계별 토픽으로 나눠 비동기로 잇는다.
+- 비용은 단계별 토큰으로 어림하고, 1페이지씩 돌려 실제 usage로 검증한다.
+- 임베딩엔 모델이 이해하는 필드만 넣고, LLM은 그림 대신 식을 뽑게 한다.
 
-- **Vision OCR**: 페이지당 이미지 입력 ~1,600 토큰 + 시스템 프롬프트 ~500 토큰
-  + LaTeX/메타데이터 출력 ~2,000 토큰 = 페이지당 ~4,100 토큰 × 15페이지 = **약 61,500 토큰**
-- **임베딩**: 문제당 ~300 토큰 × 30문제 = **약 9,000 토큰**
-- **변형 문제 생성**: 문제당 입력 500 + 출력 1,500 = 2,000 토큰 × 30문제 = **약 60,000 토큰**
-
-합치면 약 13만 토큰이다. 품질 때문에 모델을 Sonnet급(Input $3/MTok, Output $15/MTok)으로 올리는 경우를 기준으로 잡으면
-OCR 약 $0.15 + 변형 생성 약 $0.75로 **1회분에 1달러 안팎**이다. (임베딩은 아래처럼 로컬 모델로 돌려 API 비용이 없다. 외부 임베딩 API를 쓰면 수 센트가 더 붙는다.) 다만
-그래프/도형이 많은 페이지는 출력 토큰이 2배까지 뛸 수 있고, Kafka 재시도/에러
-처리가 붙으면 전체적으로 10~20%는 더 잡아야 한다. 정확한 측정은 결국 전체를
-한 번에 돌리기보다 1페이지씩 먼저 실행해서 `response.usage` 로그로 검증하는
-게 제일 현실적이었다.
-
-## 3주차 — OCR 테스트와 임베딩에서 만난 문제들
-
-40페이지 중 3페이지만 임시로 돌려서 10문제 가공까지는 성공했는데, Chroma에
-저장하는 단계에서 걸렸다.
-
-```
-{"error":"Unimplemented","message":"The v1 API is deprecated. Please use /v2 apis"}
-```
-
-최신 버전 Chroma는 v1 API가 없어졌고, v2부터는 컬렉션 경로에 `tenant`/`database`를
-(기본값이라도) 반드시 넣어야 했다.
-
-```java
-String tenant = "default";
-String database = "default";
-
-ObjectNode body = objectMapper.createObjectNode();
-body.put("name", collectionName);
-body.put("get_or_create", true);
-
-String response = webClient.post()
-        .uri("/api/v2/tenants/{tenant}/databases/{database}/collections", tenant, database)
-        .contentType(MediaType.APPLICATION_JSON)
-        .bodyValue(body)
-        .retrieve()
-        .bodyToMono(String.class)
-        .block();
-```
-
-이 문제를 풀고 나서는 유형별 저장까지는 됐는데, 임베딩 모델 선택에서 두 번째
-벽을 만났다. 처음엔 태그·유형·문제 내용 세 가지를 다 임베딩에 넣었는데, 쓰고
-있던 `paraphrase-multilingual-MiniLM-L12-v2`가 일반 자연어 임베딩 모델이라
-수식이 섞인 "문제 내용"은 애초에 의미를 이해하지 못했다 — 그래서 문제 내용은
-빼고 태그/유형만 임베딩하는 쪽으로 바꿨다.
-
-그래프·도형을 표현하던 SVG 콘텐츠가 누락되는 문제도 있었다. 처음엔 Claude가
-직접 그래프를 그리게 했는데 제대로 안 그려지는 경우가 많았다. 더 나은 방향은
-Claude는 함수식(`y = x²-2x+1`) 같은 수식만 뽑아내고, 실제 렌더링은 프론트엔드의
-그래핑 라이브러리(JSXGraph)가 맡는 구조였다 — 다만 JSXGraph는 프롬프트에 수식
-설명을 더 자세히 써줘야 한다는 트레이드오프가 있었다.
-
-## 3주차 끝 시점 정리
-
-- Docker Compose로 MariaDB + Kafka + Chroma 구성 완료
-- Kafka Producer/Consumer 적용 완료 (topic: `pdf-uploaded`)
-- PDF → PNG 변환(그레이톤 처리로 이미지 토큰 절약) → OCR → 유형별 DB 적재
-- Chroma 벡터 저장 완료, 임베딩은 `paraphrase-multilingual-MiniLM-L12-v2`를 별도
-  FastAPI 서버로 분리해서 처리 (Java 앱 → Python FastAPI → Java 앱 → ChromaDB)
-- 임베딩을 붙이고 나니 유사 문제 검색이 실제로 눈에 띄게 정확해졌다
-- 그래프 렌더링은 Claude가 직접 그리는 대신 함수식만 추출해 프론트에서 그리는
-  구조로 방향 전환
+관련 글: [RAG 답변이 틀리면 어디를 봐야 하나](/posts/rag-guide/) · [Kafka는 무엇을 보장하고 무엇을 정해야 하나](/posts/kafka-basics/)
+{% endraw %}

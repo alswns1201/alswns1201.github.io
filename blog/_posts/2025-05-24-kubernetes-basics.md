@@ -138,4 +138,5 @@ Service의 `selector`가 Deployment의 `labels`와 일치해야 트래픽이 연
 - Service는 Pod IP의 휘발성을 감추기 위한 안정적 진입점이며, `selector`/`labels`
   일치가 전제 조건이다.
 
-세 개념을 하나씩 손으로 만져보고 싶다면, [로컬 kind 클러스터로 실습해보는 글]({{ '/posts/kind-kubernetes-local-cluster/' | relative_url }})에서 이어서 다룬다.
+세 개념을 하나씩 손으로 만져보고 싶다면 [kind로 로컬 쿠버네티스 클러스터 띄우기](/posts/kind-local-kubernetes-cluster/)에서,
+외부 요청을 받는 Ingress·Pod별 권한·배포 설정까지 실제 서비스를 올리는 관점은 [EKS는 무엇을 대신 해 주나](/posts/aws-eks-basics/)에서 이어서 다룬다.

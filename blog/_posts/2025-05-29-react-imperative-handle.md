@@ -37,7 +37,7 @@ function BottomToast(props, propRef) { // propRef가 forwardRef를 통해 전달
   useImperativeHandle(propRef, () => ({
     openToastPopup,
     closeToastPopup,
-  }));
+  }), [openToastPopup, closeToastPopup]);
 
   return (
     <>
@@ -64,13 +64,13 @@ ref 레벨에서 하는 셈이다.
 
 ## useCallback이 여기서 왜 필수인가
 
-`openToastPopup`, `closeToastPopup`을 `useCallback([])`으로 감싼 이유는 단순
-최적화가 아니다. 이 함수들은 `useImperativeHandle`을 통해 **부모에게 넘어가는
-안정적인 참조**가 돼야 한다. 만약 `useCallback` 없이 매 렌더마다 새 함수를 만들면,
-`useImperativeHandle`의 두 번째 인자(의존성 배열)를 제대로 관리하지 않는 이상
-부모가 들고 있는 `ref.current.openToastPopup`이 오래된(stale) 클로저를 참조하게 될
-위험이 생긴다. 즉 이 패턴에서 `useCallback`은 "노출되는 API의 참조 안정성을 보장하는
-장치"로 봐야 정확하다.
+`useImperativeHandle`은 세 번째 인자(의존성 배열)를 주지 않으면 **매 렌더마다 핸들 객체를 새로 만든다.**
+부모의 `ref.current`가 렌더마다 다른 객체가 되는 셈이라, 부모가 이 핸들을 의존성으로 쓰는 이펙트가 있다면 매번 다시 돈다.
+핸들을 안정시키려면 노출할 함수를 `useCallback`으로 고정하고, 그 함수들을 의존성 배열에 넣는다(위 코드).
+즉 이 패턴에서 `useCallback`은 "노출되는 API의 참조를 안정시키는 장치"다.
+
+참고로 예시는 `style.display`를 DOM에서 직접 바꾸는데, 열림 여부를 `useState`로 두고 렌더링에서
+`display`를 정하는 편이 React다운 방식이다. 핸들은 "열어라/닫아라"라는 명령만 받고, 그 결과는 자식의 state로 표현한다.
 
 ## 언제 써야 하고, 언제 쓰면 안 되는가
 

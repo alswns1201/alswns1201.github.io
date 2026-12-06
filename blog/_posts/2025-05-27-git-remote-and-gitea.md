@@ -59,6 +59,24 @@ git push gitea <branch>
 운영하는 기간은 그 위험을 없애는 완충 구간이다. 신규 시스템이 충분히 안정화됐다고 판단되면
 그때 기존 원격을 제거한다.
 
+두 가지를 같이 챙긴다.
+
+- **처음 옮길 때는 브랜치 하나가 아니라 전부.** `git push gitea <branch>`는 그 브랜치만 올린다. 다른 브랜치와 태그까지
+  그대로 옮기려면 미러로 복제해서 올린다.
+
+  ```bash
+  git clone --mirror <기존 저장소 URL> repo.git
+  cd repo.git && git push --mirror <Gitea 저장소 URL>
+  ```
+
+- **병행 기간에 두 원격이 어긋나지 않게.** 사람마다 `origin`과 `gitea`에 따로 push하다 보면 한쪽만 올라간 커밋이 생긴다.
+  `origin`에 push URL을 두 개 걸어 두면 `git push` 한 번에 양쪽으로 간다.
+
+  ```bash
+  git remote set-url --add --push origin <기존 저장소 URL>
+  git remote set-url --add --push origin <Gitea 저장소 URL>
+  ```
+
 ## 결론
 
 원격 저장소를 쓰는 이유는 협업과 백업이고, GitHub 대신 자체 호스팅을 택하는 이유는 "가벼워서"가

@@ -92,12 +92,17 @@ public class Product {
 이름을 안 주면 나중에 스키마를 눈으로 훑을 때 테이블명만으로 어떤 엔티티의 컬렉션인지 유추해야
 하는 불편이 생기니, 실무에서는 대체로 명시하는 편이 낫다.
 
+`@ElementCollection`에는 성능 함정이 하나 있다. 값 객체는 식별자가 없어서, 컬렉션이 바뀌면 Hibernate가
+**어느 행이 바뀌었는지 특정하지 못하고 그 부모의 행을 전부 지운 뒤 다시 넣는다**(`@OrderColumn`이 없는 List 기준).
+요소가 많거나 자주 바뀌는 컬렉션이라면 값 객체 대신 별도 엔티티(`@OneToMany`)로 두는 편이 낫다.
+
 ## 그럼 @OneToMany/@ManyToOne은 언제?
 
-`@Embeddable`은 다른 엔티티를 참조할 수 없다. **OrderItem**처럼 다른 엔티티(Item)를 참조하거나
-자체 비즈니스 로직(`cancel()`)이 있다면 반드시 `@Entity` + `@ManyToOne`이어야 한다.
+`@Embeddable` 안에 `@ManyToOne`을 넣는 것 자체는 JPA가 허용한다. 하지만 **OrderItem**처럼 다른 엔티티(Item)를
+참조하면서 자체 상태와 비즈니스 로직(`cancel()`)이 있고, 따로 조회·수정돼야 한다면 값이 아니라 생명주기를 가진 대상이다.
+이때는 `@Entity` + `@ManyToOne`으로 둔다.
 
-### 실무 관례: 연관관계는 FK를 가진 쪽에서만
+### 기본은 FK를 가진 쪽의 단방향
 
 ```java
 // Order 쪽에는 @OneToMany 컬렉션을 두지 않는다
@@ -109,8 +114,10 @@ public class OrderItem {
 }
 ```
 
-`@OneToMany` 양방향 매핑을 굳이 안 쓰는 이유는, 필요하면 쿼리로 가져오면 되는데 양방향은
-코드 복잡도와 N+1 문제 같은 성능 비용만 늘리기 때문이다.
+`@ManyToOne` 단방향으로 시작하고, 반대쪽 컬렉션이 정말 필요할 때만 양방향을 추가한다. 양방향은 양쪽을 함께 맞추는
+편의 메서드와 N+1 관리 부담이 따라오기 때문이다. 부모와 생명주기를 함께하는 자식(주문과 주문상품처럼
+`cascade`·`orphanRemoval`로 묶고 싶은 경우)이라면 양방향이 맞다 — 그 경우는
+[@ManyToOne과 @OneToMany, 양방향 매핑의 함정](/posts/jpa-manytoone-onetomany-bidirectional/)에 정리했다.
 
 ### N:M은 `@ManyToMany` 대신 중간 엔티티로 직접 분해
 
@@ -124,7 +131,7 @@ public class OrderItem {
 |---|---|
 | 단순 값, 독립 조회 불필요, 다른 엔티티 참조 없음 | `@Embeddable` (+ `@Embedded`/`@ElementCollection`) |
 | 독립 조회/수정 필요, 다른 엔티티 참조, 비즈니스 로직 존재 | `@Entity` + `@ManyToOne` |
-| 1:N | FK를 가진 쪽에서 `@ManyToOne` 단방향만 |
+| 1:N | FK를 가진 쪽 `@ManyToOne` 단방향으로 시작, 필요할 때 양방향 |
 | N:M | 중간 엔티티로 분해 후 `@ManyToOne` × 2 |
 
 결국 모든 선택의 출발점은 하나다 — **이 객체가 독립적인 생명주기를 가지는가.**

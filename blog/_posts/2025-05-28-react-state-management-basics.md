@@ -41,9 +41,14 @@ useEffect가 의존성 배열을 확인해서 실행 여부를 결정한다. 즉
 
 ```jsx
 useEffect(() => {
-  fetchPost(postId).then(setPost);
+  let ignore = false;
+  fetchPost(postId).then(post => { if (!ignore) setPost(post); });
+  return () => { ignore = true; };   // postId가 바뀌면 이전 요청의 응답은 버린다
 }, [postId]); // postId가 바뀔 때만 재실행
 ```
+
+`ignore` 플래그가 없으면 postId를 빠르게 1 → 2로 바꿨을 때 **1번 응답이 늦게 도착해 2번 화면을 덮어쓰는** 경쟁 상태가 생긴다.
+서버 데이터를 이렇게 직접 다루는 부담이 커지면 React Query 같은 도구로 넘어간다([useQuery로 서버 상태 관리하기](/posts/react-query-usequery/)).
 
 여기서 흔한 실수는 의존성 배열을 누락하거나 잘못 넣어서, 필요 이상으로 자주 실행되거나
 반대로 갱신이 안 되는 것이다. 의존성 배열은 "언제 재실행할지"를 정하는 게 아니라
@@ -73,8 +78,8 @@ const handleClick = useCallback(() => setCount(c => c + 1), []);
 컴포넌트가 같은 상태를 읽고 써야 할 때 useState만으로는 props를 여러 단계로 계속
 전달해야 하는 props drilling이 발생한다. 이때 선택지는 크게 세 가지다.
 
-- **React Context API**: 추가 설치 없이 되고, 자주 안 바뀌는 데이터(테마, 로그인 유저)에 적합. 단점은 Provider의 value가 바뀌면 그 값을 쓰지 않는 하위 컴포넌트까지 리렌더링될 수 있다는 것.
-- **Zustand/Recoil/Jotai**: Redux보다 가볍고, 선택자(selector) 기반으로 구독해서 필요한 컴포넌트만 리렌더링되게 만들 수 있다.
+- **React Context API**: 추가 설치 없이 되고, 자주 안 바뀌는 데이터(테마, 로그인 유저)에 적합. 단점은 value가 바뀌면 그 Context를 쓰는 컴포넌트가 **어느 필드를 쓰든 전부** 리렌더링된다는 것([Context가 언제 부족해지는가](/posts/react-global-state-management/)).
+- **Zustand/Jotai**: Redux보다 가볍고, 선택자(selector) 기반으로 구독해서 필요한 컴포넌트만 리렌더링되게 만들 수 있다. (Recoil은 2025년에 유지보수가 끝나 새로 고를 이유가 없다.)
 - **Redux**: 가장 무겁지만 예측 가능한 상태 변경, 미들웨어, 강력한 디버깅 도구를 제공 — 상태 변경 로직이 복잡하고 팀 규모가 큰 프로젝트에 적합.
 
 이 선택은 "지금 얼마나 자주, 얼마나 넓게 공유되는 상태인가"로 판단하는 게 맞다.

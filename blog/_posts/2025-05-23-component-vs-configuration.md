@@ -53,7 +53,7 @@ public class CodefConfig {
 
 ## 놓치기 쉬운 함정: @Configuration의 CGLIB 프록시와 싱글톤 보장
 
-여기서부터가 원문에 없는, 실무에서 실제로 자주 걸리는 지점이다. 한 `@Configuration`
+여기서부터가 실무에서 실제로 자주 걸리는 지점이다. 한 `@Configuration`
 클래스 안에서 다른 `@Bean` 메소드를 호출하면 어떻게 될까?
 
 ```java

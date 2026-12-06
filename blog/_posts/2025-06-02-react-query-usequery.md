@@ -39,12 +39,12 @@ const fetchPosts = async () => {
 };
 
 function PostsList() {
-  const { isLoading, isError, data, error, refetch } = useQuery({
+  const { isPending, isError, data, error, refetch } = useQuery({
     queryKey: ['posts'],
     queryFn: fetchPosts,
   });
 
-  if (isLoading) return <div>불러오는 중...</div>;
+  if (isPending) return <div>불러오는 중...</div>;   // v5 기준 (v4는 isLoading)
   if (isError) return <div>오류: {error.message}</div>;
 
   return (
@@ -74,8 +74,8 @@ function PostsList() {
 `refetch()`를 수동 새로고침 버튼에 연결하는 패턴은 편해 보이지만, 실무에서는 이게
 필요하다는 사실 자체가 캐시 무효화 전략을 제대로 안 짰다는 신호인 경우가 많다.
 데이터를 변경하는 뮤테이션(글 작성, 삭제 등) 이후에는 사용자가 버튼을 누르게 하는 대신
-`queryClient.invalidateQueries(['posts'])`로 관련 쿼리를 자동으로 무효화하는 게
-정석이다. 수동 새로고침 버튼은 "언제 데이터가 낡는지 모르겠으니 사용자에게 맡긴다"는
+`queryClient.invalidateQueries({ queryKey: ['posts'] })`로 관련 쿼리를 자동으로 무효화하는 게
+정석이다(v5는 객체 인자만 받는다). `['posts']`로 무효화하면 `['posts', { page: 2 }]`처럼 그 키로 시작하는 쿼리가 모두 무효화된다. 수동 새로고침 버튼은 "언제 데이터가 낡는지 모르겠으니 사용자에게 맡긴다"는
 설계 포기에 가깝다.
 
 ## staleTime을 안 정하면 생기는 일
@@ -85,6 +85,10 @@ function PostsList() {
 기본값을 그대로 쓰면 불필요한 네트워크 요청이 계속 발생한다. `staleTime`을 명시적으로
 설정해서 "이 데이터는 5분 동안은 신선하다고 간주해도 된다"고 알려주는 것이, 캐싱
 라이브러리를 쓰는 진짜 이유에 가깝다 — 기본값만 쓰면 캐싱의 이점을 절반만 얻는 셈이다.
+
+`staleTime`과 헷갈리는 값이 `gcTime`(v4의 `cacheTime`, 기본 5분)이다. `staleTime`은 "언제부터 다시 가져올 대상이 되는가",
+`gcTime`은 "아무 컴포넌트도 쓰지 않는 캐시를 언제 메모리에서 지우는가"다. `staleTime`을 `gcTime`보다 길게 잡아도,
+쓰는 곳이 없어 캐시가 지워지면 다음에는 다시 가져온다.
 
 ## 언제 안 쓰는 게 나은가
 
@@ -99,6 +103,7 @@ React Query가 맞지 않는다. 이런 값은 애초에 "낡을" 대상이 아�
 | 값 | 의미 |
 |---|---|
 | `data` | 성공 시 실제 데이터. 로딩/에러 중엔 `undefined`거나 이전 캐시값 |
-| `isLoading` | 최초 로딩 중인지 |
+| `isPending` | 아직 데이터가 한 번도 없는 상태인지 (v4의 `isLoading`) |
+| `isFetching` | 지금 요청이 나가 있는지 (캐시를 보여 주면서 백그라운드 재검증 중일 때도 `true`) |
 | `isError` / `error` | 실패 여부와 에러 상세 |
 | `refetch` | 수동 재요청(단, 위에서 말했듯 남용하지 않는 게 좋다) |

@@ -46,6 +46,8 @@ gRPC는 **Protocol Buffer**로 이 두 문제를 동시에 해결한다. 바이�
 implementation 'net.devh:grpc-spring-boot-starter'
 ```
 
+(2025년부터는 Spring 팀이 직접 관리하는 [Spring gRPC](https://spring.io/projects/spring-grpc) 프로젝트도 있다. 새로 시작한다면 함께 검토한다.)
+
 ## .proto: 계약을 코드로 정의하기
 
 ```protobuf
@@ -75,8 +77,9 @@ message HelloResponse {
 의미로 잘못 해석하게 된다. 필드를 제거할 때는 번호를 `reserved`로 명시해 재사용을
 막는 것이 안전하다. 이게 gRPC의 하위 호환성 관리 방식이다.
 
-`repeated`는 반복 가능한 필드(배열), `optional`은 값이 없으면 타입별 기본값(문자열
-`""`, 정수 `0`)이 들어간다는 뜻이다.
+`repeated`는 반복 가능한 필드(배열)다. proto3에서는 값을 안 보내면 **타입별 기본값**(문자열 `""`, 정수 `0`)으로 읽히기 때문에,
+"0을 보냈다"와 "아예 안 보냈다"를 구분할 수 없다. 이 구분이 필요한 필드에 `optional`을 붙이면 `hasXxx()`로
+값이 들어왔는지 확인할 수 있다(필드 존재 추적).
 
 빌드 시 `protobuf-gradle-plugin`이 `.proto`를 실제 Java 클래스(서비스 스텁 + 메시지
 클래스)로 변환한다.
@@ -103,12 +106,19 @@ gRPC 클라이언트 스텁은 크게 두 가지 호출 방식을 제공한다.
 
 ```java
 // 동기 - 응답이 올 때까지 스레드가 블로킹된다
-Fromage.SetUserInforResponse response = blockingStub.setUserInfoWith(request);
+HelloResponse response = blockingStub
+        .withDeadlineAfter(2, TimeUnit.SECONDS)   // 타임아웃(deadline)은 반드시 지정
+        .sayHello(request);
 
 // 비동기 - 즉시 ListenableFuture를 반환, 호출 스레드는 블로킹되지 않는다
-ListenableFuture<Fromage.SetUserInforResponse> futureResponse = futureStub.setUserInfoWith(request);
-Fromage.SetUserInforResponse response = futureResponse.get(); // 여기서 기다리면 사실상 동기와 동일해진다
+ListenableFuture<HelloResponse> futureResponse = futureStub
+        .withDeadlineAfter(2, TimeUnit.SECONDS)
+        .sayHello(request);
+HelloResponse result = futureResponse.get(); // 여기서 기다리면 사실상 동기와 동일해진다
 ```
+
+gRPC 호출에는 **기본 타임아웃이 없다.** deadline을 안 걸면 상대 서버가 멈췄을 때 호출이 무한정 기다린다.
+deadline은 다음 서비스 호출로 전파되기도 해서, 호출 체인 전체의 시간 예산을 맞추는 데도 쓰인다.
 
 **판단 기준**: 호출 스레드가 다른 작업과 병행할 여지가 있는가. 단순히 응답을 받아서
 바로 다음 로직에 써야 한다면 `blockingStub`이 코드가 단순해서 낫다. 여러 gRPC 호출을

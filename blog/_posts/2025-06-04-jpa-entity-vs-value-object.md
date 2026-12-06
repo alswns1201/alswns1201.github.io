@@ -117,7 +117,7 @@ public class OrderItem {
 `@ManyToOne` 단방향으로 시작하고, 반대쪽 컬렉션이 정말 필요할 때만 양방향을 추가한다. 양방향은 양쪽을 함께 맞추는
 편의 메서드와 N+1 관리 부담이 따라오기 때문이다. 부모와 생명주기를 함께하는 자식(주문과 주문상품처럼
 `cascade`·`orphanRemoval`로 묶고 싶은 경우)이라면 양방향이 맞다 — 그 경우는
-[@ManyToOne과 @OneToMany, 양방향 매핑의 함정](/posts/jpa-manytoone-onetomany-bidirectional/)에 정리했다.
+[@ManyToOne과 @OneToMany, 양방향 매핑의 함정](/posts/jpa-n-plus-one/)에 정리했다.
 
 ### N:M은 `@ManyToMany` 대신 중간 엔티티로 직접 분해
 

@@ -117,7 +117,7 @@ public class ApiController {
 Redis 같은 공유 저장소에 버킷 상태를 두고 모든 인스턴스가 같은 카운터를 보게 해야
 한다. Bucket4j는 Redis 연동을 지원하므로, 분산 환경에서 정확한 전역 제한이 필요하면
 이쪽으로 넘어가야 한다. Redis에 직접 카운터를 두고 Lua로 원자적으로 세는 방법은
-[Redis Cluster 이해하기](/posts/redis-cluster-hash-slot-lua/)의 예시에 정리했다.
+[Redis Cluster 이해하기](/posts/redis-lua-cluster/)의 예시에 정리했다.
 
 ## 정리
 

@@ -6,45 +6,37 @@ categories: [락]
 {% raw %}
 
 > 이 글이 답하는 질문: 같은 행을 여러 트랜잭션이 동시에 고칠 때 원자적 UPDATE, `SELECT FOR UPDATE`, `@Version` 중 무엇을 쓰고, 각각 무엇을 치르나?
+>
+> **한 줄 답:** 단순 증감은 원자적 UPDATE, 읽고 판단해서 쓰면 `FOR UPDATE`, 충돌이 드물면 낙관적 락. 낙관적 락은 **재시도까지 구현해야** 완성되고, 한 행에 몰리는 곳에선 오히려 느리다.
 
-## 핵심 개념: 충돌이 잦다고 가정하나
+## 핵심 개념
 
 | 방식 | 잠그는 시점 | 맞는 곳 | 치르는 것 |
 |---|---|---|---|
-| **원자적 UPDATE** `SET cnt = cnt + 1` | UPDATE 실행 시 행 잠금 | 로직 없는 단순 증감 | 거의 없음 |
-| **`SELECT … FOR UPDATE`** | 조회 시점부터 커밋까지 | 읽은 값으로 조건부 로직 후 저장 | 대기, 데드락 위험 |
-| **낙관적 락** `@Version` | 잠그지 않고 커밋 때 버전 비교 | 충돌이 드문 리소스(내 프로필 수정) | 충돌 시 예외 → **재시도 구현** |
+| 원자적 UPDATE `SET cnt = cnt + 1` | UPDATE 실행 시 | 로직 없는 증감 | 거의 없음 |
+| `SELECT … FOR UPDATE` | 조회부터 커밋까지 | 읽은 값으로 조건부 로직 | 대기, 데드락 위험 |
+| 낙관적 락 `@Version` | 잠그지 않고 커밋 때 버전 비교 | 충돌이 드문 리소스 | 충돌 시 예외 → 재시도 |
 
-```java
-int updated = likeCountRepository.increase(articleId);        // UPDATE ... SET like_count = like_count + 1
-if (updated == 0) likeCountRepository.save(ArticleLikeCount.init(articleId, 1L));   // 첫 요청이면 INSERT
-```
+낙관적 락은 `UPDATE … WHERE version = 1`로 저장하고, 그사이 누가 먼저 커밋했으면 영향 행이 0이라 예외가 난다.
 
-낙관적 락은 `UPDATE … WHERE version = 1`로 저장하고, 그사이 누가 먼저 커밋했으면 영향받은 행이 0이라 `OptimisticLockException`이 난다.
+## 왜 그런가
 
-## 왜 이렇게 고르나
+- **낙관적 락은 감지만 한다.** 그대로면 사용자에게 에러다. `@Retryable(retryFor = ObjectOptimisticLockingFailureException.class, ...)`로 재시도하되 **트랜잭션 바깥, 다른 빈**에서 감싸야 시도마다 새 트랜잭션으로 새 버전을 읽는다([Spring 프록시](/posts/spring-proxy-aop/)).
+- **핫 로우에서는 재시도 폭풍이 난다.** '좋아요'처럼 한 행에 몰리면 재시도가 계속 실패하며 쌓여, 기다리는 비관적 락보다 처리량이 떨어진다.
+- **`FOR UPDATE`로 여러 행을 잠그면 순서를 고정한다.** A가 1 → 2, B가 2 → 1 순이면 데드락이다. 항상 ID가 작은 행부터. MySQL은 범위 조건에 갭 락까지 걸릴 수 있다([MySQL과 PostgreSQL 차이](/posts/mysql-vs-postgresql/)).
+- 첫 요청처럼 행이 없을 수 있으면 `UPDATE` 결과가 0일 때 INSERT하는 식으로 처리한다.
 
-**낙관적 락은 재시도 없이는 반쪽이다.** 위 코드는 충돌을 감지만 하고, 그대로면 사용자에게 에러를 보여 준다. 그리고 재시도는 **트랜잭션 바깥, 다른 빈**에서 감싸야 한다.
+## 직접 해 본 것
 
-```java
-@Retryable(retryFor = ObjectOptimisticLockingFailureException.class,
-           maxAttempts = 3, backoff = @Backoff(delay = 50, random = true))
-public void likeWithRetry(Long articleId, Long userId) {
-    articleLikeService.likeOptimisticLock(articleId, userId);   // 다른 빈 → 시도마다 새 트랜잭션
-}
-```
-
-트랜잭션 안에서 재시도하면 이미 실패한 트랜잭션에서 옛 버전을 다시 읽고, 같은 클래스 안에서 부르면 `@Transactional`이 안 걸린다([Spring 프록시](/posts/spring-proxy-aop/)). 그래서 낙관적 락의 실제 비용은 "버전 칼럼 하나"가 아니라 재시도까지 포함한 구현 복잡도다.
-
-**핫 로우에는 낙관적 락이 더 나쁘다.** '좋아요'처럼 많은 트랜잭션이 한 행을 두드리면 재시도가 계속 실패하며 쌓이는 **재시도 폭풍**이 생겨, 기다리는 비관적 락보다 처리량이 떨어진다. 반대로 충돌이 드문 곳에서는 잠금 대기 없는 낙관적 락이 가볍다.
-
-**`FOR UPDATE`로 여러 행을 잠그면 순서를 고정한다.** A가 행 1 → 2, B가 행 2 → 1 순으로 잠그면 서로를 기다리는 데드락이다. 항상 ID가 작은 행부터처럼 순서를 정한다. MySQL에서는 범위 조건이면 갭 락까지 걸릴 수 있다([MySQL과 PostgreSQL 차이](/posts/mysql-vs-postgresql/)).
+- **상황:** 게시글 좋아요 수를 세 방식으로 각각 구현해 동시 요청으로 비교했다.
+- **판단:** 낙관적 락은 같은 클래스 안에서 재시도하면 안 걸린다는 걸 겪고 재시도를 별도 빈으로 뺐다.
+- **배운 것:** 낙관적 락의 비용은 "버전 칼럼 하나"가 아니라 재시도를 포함한 구현 복잡도다. 좋아요 같은 핫 로우는 원자적 UPDATE가 가장 단순하고 빨랐다.
 
 ## 요약
 
-- 단순 증감은 원자적 UPDATE, 읽고 판단해서 쓰면 `FOR UPDATE`, 충돌이 드물면 낙관적 락.
-- 낙관적 락은 다른 빈에서 새 트랜잭션으로 재시도해야 완성되고, 핫 로우에서는 재시도 폭풍이 난다.
-- 여러 행을 잠글 땐 잠금 순서를 고정해 데드락을 막는다.
+- 증감은 원자적 UPDATE, 읽고 쓰면 `FOR UPDATE`, 충돌이 드물면 낙관적 락.
+- 낙관적 락은 다른 빈에서 재시도해야 하고, 핫 로우에선 재시도 폭풍.
+- 여러 행 잠금은 순서를 고정한다.
 
 관련 글: [Redisson으로 분산 락 다루기](/posts/redisson-distributed-lock/) · [PK는 무엇으로 만들까](/posts/id-strategy/)
 {% endraw %}

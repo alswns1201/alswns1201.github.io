@@ -6,55 +6,42 @@ categories: [Java/Spring]
 {% raw %}
 
 > 이 글이 답하는 질문: 카카오·네이버·구글 로그인을 분기문 없이 확장하려면 어떻게 설계하고, 그 설계가 해결해 주지 않는 것은 무엇인가?
+>
+> **한 줄 답:** 플랫폼과의 통신을 전략 인터페이스로 나누고 **응답을 표준 DTO 하나로** 통일한다. 다만 구조와 보안은 별개라 `state`·PKCE·redirect_uri는 따로 챙긴다.
 
-## 핵심 개념: 변하는 것을 전략으로, 반환 형태는 하나로
+## 핵심 개념
 
-| 변하는 것 | 변하지 않는 것 |
+| 변하는 것 (전략) | 변하지 않는 것 |
 |---|---|
-| 플랫폼과의 통신 방식, 응답 형식 | 우리 회원가입·로그인, JWT 발급 |
+| 토큰 발급, 프로필 조회, 응답 형식 | 우리 회원가입·로그인, JWT 발급 |
 
 ```java
 public interface OAuthProvider {
     SocialType getProviderType();
     String getAccessToken(String authorizationCode);
-    OAuthUserProfile getUserProfile(String accessToken);   // 플랫폼별 응답을 표준 DTO로
+    OAuthUserProfile getUserProfile(String accessToken);   // 표준 DTO로 변환
 }
-
-@Component
-public class OAuthProviderFactory {
-    private final Map<SocialType, OAuthProvider> providers;
-    public OAuthProviderFactory(List<OAuthProvider> list) {          // 모든 구현체가 주입된다
-        this.providers = list.stream().collect(toUnmodifiableMap(OAuthProvider::getProviderType, identity()));
-    }
-    public OAuthProvider getProvider(SocialType type) {
-        return Optional.ofNullable(providers.get(type))
-                .orElseThrow(() -> new BusinessException(ErrorCode.UNSUPPORTED_SOCIAL_TYPE));
-    }
-}
+// 팩토리: List<OAuthProvider>를 주입받아 Map<SocialType, OAuthProvider>로 보관
 ```
 
-인터페이스를 나누는 것만큼 **반환 데이터를 `OAuthUserProfile` 하나로 통일하는 것**이 중요하다. 아니면 회원가입·JWT 로직이 다시 플랫폼별로 갈라진다.
+## 왜 그런가
 
-## 왜 이렇게 설계하나
+- **`List<인터페이스>` 주입이 핵심이다.** 같은 타입 빈이 여럿이면 단일 주입은 실패하지만, 리스트로 받으면 모든 구현체가 들어온다. 이를 Map으로 바꿔 두면 새 플랫폼은 구현체에 `@Component`만 붙이면 끝이다.
+- **반환을 하나로 통일해야 분기가 안 돌아온다.** 플랫폼별 응답을 그대로 쓰면 회원가입·JWT 로직이 다시 갈라진다.
+- **외부 호출은 트랜잭션 밖에서.** 토큰·프로필 조회 동안 DB 연결을 쥐지 않게, 회원 저장만 짧은 트랜잭션으로 둔다([외부 API 호출을 트랜잭션 밖으로](/posts/external-api-call-outside-transaction/)).
+- **보안은 인터페이스가 대신 안 해 준다.** `state`를 넣고 콜백에서 대조하지 않으면 공격자 인가 코드를 피해자 세션에 흘려 넣는 CSRF가 된다. 코드 가로채기는 PKCE로, redirect_uri는 환경별 앱 분리로 막는다.
 
-**`List<OAuthProvider>` 주입이 핵심 트릭이다.** 같은 타입 빈이 여러 개면 단일 주입은 `NoUniqueBeanDefinitionException`이다. 리스트로 받으면 **모든 구현체가 빠짐없이** 들어온다. 이를 타입별 Map으로 바꿔 두면 애플 로그인은 `AppleOAuthProvider`에 `@Component`만 붙이면 끝이고 팩토리·서비스는 한 줄도 안 바뀐다(OCP).
+## 직접 해 본 것
 
-**외부 호출은 트랜잭션 밖에서.** `login()` 전체에 `@Transactional`을 붙이면 카카오·구글 응답을 기다리는 동안 DB 연결을 쥔다. 토큰·프로필 조회는 밖에서 하고, 회원가입·조회만 다른 빈의 짧은 트랜잭션으로 둔다([외부 API 호출을 트랜잭션 밖으로](/posts/external-api-call-outside-transaction/)).
-
-**전략 패턴은 구조를 해결할 뿐, 보안은 별개다.**
-- **`state` 파라미터**: 인증 페이지로 보낼 때 예측 불가능한 값을 넣고 콜백에서 대조해야 한다. 없으면 공격자가 자기 인가 코드를 피해자 세션에 흘려 넣는 CSRF가 된다. 인터페이스 어디에도 이 책임이 없어 필터나 서비스 진입점에 따로 넣어야 한다. 인가 코드 가로채기까지 막으려면 **PKCE**를 함께 쓴다.
-- **redirect_uri**: 로컬·스테이징·운영 URI를 운영 앱에 모두 등록해 두면 검증이 느슨해진다. 환경별로 앱을 나눈다.
-- **발급한 JWT의 저장 위치**는 XSS 노출을 가르는 별개 결정이다([브라우저 토큰 저장](/posts/browser-token-storage/)).
-
-## 예시
-
-사이드 프로젝트에서 카카오 로그인 하나로 시작했다가 네이버·구글을 붙이며 `AuthService`의 분기문이 길어져 위 구조로 바꿨다. 이후 플랫폼 추가는 구현체 하나로 끝났고, 별도로 `state` 검증을 진입점에 넣었다.
+- **상황:** 사이드 프로젝트에서 카카오 로그인으로 시작해 네이버·구글을 붙이자 인증 서비스의 분기문이 길어졌다.
+- **판단:** 위 구조로 바꾸고, 전략 패턴이 다루지 않는 `state` 검증은 진입점에 따로 넣었다.
+- **배운 것:** 이후 플랫폼 추가는 구현체 하나로 끝났다. 확장 구조와 보안 체크리스트는 따로 관리해야 한다.
 
 ## 요약
 
-- 플랫폼 통신은 전략 인터페이스로, 응답은 표준 DTO 하나로 통일한다.
-- `List<인터페이스>` 주입 + Map으로 분기문 없이 확장하고, 외부 호출은 트랜잭션 밖에 둔다.
-- 구조와 보안은 다른 축이다. `state`·PKCE·redirect_uri·토큰 저장은 따로 챙긴다.
+- 플랫폼 통신은 전략 인터페이스로, 응답은 표준 DTO 하나로.
+- `List` 주입 + Map으로 분기문 없이 확장하고, 외부 호출은 트랜잭션 밖에.
+- `state`·PKCE·redirect_uri·토큰 저장은 따로 챙긴다.
 
-관련 글: [세션과 JWT는 무엇이 다른가](/posts/session-vs-jwt/) · [React useEffect](/posts/react-useeffect-deep-dive/)
+관련 글: [세션과 JWT는 무엇이 다른가](/posts/session-vs-jwt/) · [브라우저 토큰 저장](/posts/browser-token-storage/)
 {% endraw %}
